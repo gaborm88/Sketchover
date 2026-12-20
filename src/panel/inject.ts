@@ -1,0 +1,154 @@
+// Runs in every page before the app's own scripts.
+import { fieldValue, getVersion, isTextField, keepTyped, maskedAreas, read, rememberTyped, settle, typed } from '../capture/page.ts'
+import type { BarState, ElementInfo, Interaction, Message } from '../capture/types.ts'
+import { Bar } from './bar.ts'
+import { describe, targetOf } from './describe.ts'
+
+declare global {
+  interface Window {
+    dmSend(message: Message): Promise<BarState>
+    dmPage: {
+      settle: typeof settle
+      read: typeof read
+      getVersion: typeof getVersion
+      beginScreenshot(mask: boolean, values: string[]): void
+      endScreenshot(): void
+      render(state: BarState): void
+    }
+  }
+}
+
+function start() {
+  const bar = new Bar()
+  let mode: BarState['mode'] = 'idle'
+  const render = (state: BarState) => {
+    mode = state.mode
+    bar.render(state)
+  }
+  Object.defineProperty(window, 'dmPage', {
+    value: {
+      settle,
+      read,
+      getVersion,
+      render,
+      beginScreenshot: (mask: boolean, values: string[]) => bar.beginScreenshot(mask ? maskedAreas(values) : []),
+      endScreenshot: () => bar.endScreenshot(),
+    },
+  })
+
+  render({ mode: 'idle', status: '', failed: false })
+  void window.dmSend({ type: 'hello' }).then(render)
+  addEventListener('DOMContentLoaded', () => {
+    bar.attach()
+    new MutationObserver(() => bar.attach()).observe(document, { subtree: true, childList: true, attributeFilter: ['open'] })
+  })
+
+  function act(action: ReturnType<Bar['actionOf']>) {
+    if (!action) return
+    // Stop at once, so that moving focus to the name field does not count as an interaction.
+    if (action === 'stop') mode = 'naming'
+    void window.dmSend(action === 'save' ? { type: 'save', name: bar.flowName } : { type: action })
+  }
+
+  const record = (kind: Interaction['kind'], element: ElementInfo) => {
+    if (mode === 'recording') void window.dmSend({ type: 'interaction', interaction: { kind, element }, typed })
+  }
+
+  let pressed: { node: Element; target: Element; info: ElementInfo } | null = null
+  let toggledByLabel: Element | null = null
+  let uncommitted: HTMLElement | null = null
+
+  const commit = () => {
+    if (!uncommitted) return
+    const field = uncommitted
+    uncommitted = null
+    keepTyped(field)
+    record('input', describe(field))
+  }
+
+  const handlers: Record<string, (event: Event, node: Element) => void> = {
+    pointerdown(_event, node) {
+      const target = targetOf(node)
+      pressed = { node, target, info: describe(target) }
+    },
+    pointerup() {
+      // An app may remove the element while the button is down; then no click follows.
+      const press = pressed
+      setTimeout(() => {
+        if (press && pressed === press && !press.node.isConnected) record('click', press.info)
+        if (pressed === press) pressed = null
+      })
+    },
+    click(_event, node) {
+      if (node === toggledByLabel) {
+        toggledByLabel = null
+        return
+      }
+      const target = targetOf(node)
+      const press = pressed
+      pressed = null
+      const label = node.closest('label')
+      if (label?.control === target && target !== node) {
+        toggledByLabel = target
+        setTimeout(() => (toggledByLabel = null))
+      }
+      // Opening a native select shows nothing on the page; choosing a value does.
+      if (target instanceof HTMLSelectElement) return
+      record('click', press?.target === target ? press.info : describe(target))
+    },
+    beforeinput(_event, node) {
+      const field = fieldOf(node)
+      // The app may have taken the previous value and cleared the field, like a to-do list does.
+      if (isTextField(field) && !fieldValue(field)) keepTyped(field)
+    },
+    input(_event, node) {
+      const field = fieldOf(node)
+      if (!isTextField(field)) return
+      uncommitted = field
+      rememberTyped(field)
+      if (mode === 'recording') void window.dmSend({ type: 'typed', typed })
+    },
+    change(_event, node) {
+      if (node instanceof HTMLSelectElement) record('change', describe(node))
+      else if (node === uncommitted) commit()
+    },
+    // Fields that rewrite their own value, and editable text, do not fire "change".
+    focusout: commit,
+  }
+  for (const [type, handle] of Object.entries(handlers)) {
+    addEventListener(
+      type,
+      (event) => {
+        const node = event.composedPath()[0]
+        if (event.isTrusted && node instanceof Element && !bar.owns(event)) handle(event, node)
+      },
+      true,
+    )
+  }
+
+  // The app never sees events on the bar, and pressing it does not take focus from an open menu.
+  const hidden = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchend',
+    'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change', 'focusin', 'focus', 'focusout', 'blur', 'wheel']
+  for (const type of hidden) {
+    addEventListener(
+      type,
+      (event) => {
+        if (!bar.owns(event)) return
+        event.stopImmediatePropagation()
+        if (type === 'mousedown' && !bar.isNameField(event)) event.preventDefault()
+        if (!event.isTrusted) return
+        if (type === 'click') act(bar.actionOf(event))
+        if (type === 'keydown' && (event as KeyboardEvent).key === 'Enter' && bar.isNameField(event)) act('save')
+      },
+      { capture: true, passive: false },
+    )
+  }
+}
+
+/** The whole editable area, when the event is on a part of it. */
+function fieldOf(node: Element) {
+  while (node.parentElement?.isContentEditable) node = node.parentElement
+  return node
+}
+
+if (window === window.top) start()

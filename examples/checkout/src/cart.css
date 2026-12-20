@@ -1,0 +1,10 @@
+:root { --space: 16px; --line: 1px solid #d9dce3; --accent: #1f5fd0; }
+body { margin: 0; font-family: 'Inter', sans-serif; color: #1c2230; background: #f5f6f8; }
+main { max-width: 820px; margin: 40px auto; background: #fff; padding: var(--space); padding-left: 40px; border: var(--line); border-top: 4px solid var(--accent); border-radius: 10px; }
+h1 { font-weight: 700; font-size: 30px; }
+.item { display: grid; grid-template-columns: 160px 1fr auto; gap: 20px; align-items: center; padding: var(--space) 0; border-bottom: var(--line); }
+.item img { width: 160px; height: 110px; object-fit: cover; border-radius: 8px; }
+.item .gift::before { content: ''; display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; background: var(--accent); mask-image: url('./gift.svg'); mask-size: contain; }
+.notes { height: 90px; overflow: auto; border: var(--line); border-radius: 8px; padding: 0 12px; margin: 20px 0; }
+.next { display: inline-block; padding: 12px 22px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
+.next:hover { background: #123f91; }

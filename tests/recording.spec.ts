@@ -1,0 +1,256 @@
+import { chmod, readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect } from '@playwright/test'
+import { PNG } from 'pngjs'
+import { DEV_URL, difference, measure, percent, PROD_URL, readStep, test } from './helpers.ts'
+
+test('C4 clicks, labels, keyboard changes and Snap', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/delivery.html`)
+  const { page } = recorder
+  await recorder.record()
+
+  await page.getByText('Express delivery').click()
+  const step = await readStep(await recorder.confirmed('radio "Express delivery"'))
+  expect(step.interaction).toMatchObject({ kind: 'click', element: { type: 'radio', name: 'Express delivery', component: 'DeliveryOptions' } })
+  expect(await page.locator(step.interaction.element.selector).getAttribute('type')).toBe('radio')
+  expect(step.interaction.element.box.width).toBeGreaterThan(0)
+  const before = await readFile(join(await recorder.stepDir(1), 'dom.html'), 'utf8')
+  expect(before).toContain(`data-dm-id="${step.interaction.element.elementId}"`)
+
+  await page.getByRole('radio', { name: 'Standard delivery' }).click()
+  await recorder.confirmed('radio "Standard delivery"')
+  await page.keyboard.press('ArrowDown')
+  await recorder.confirmed('radio "Express delivery"')
+  await page.getByRole('checkbox').click()
+  await recorder.confirmed('checkbox "Leave it at the door"')
+  await page.keyboard.press('Space')
+  await recorder.confirmed('checkbox "Leave it at the door"')
+  await page.getByText('Leave it at the door', { exact: true }).click()
+  await recorder.confirmed('checkbox "Leave it at the door"')
+  await page.getByRole('link', { name: 'Enter your details' }).click()
+  await recorder.confirmed('link "Enter your details"')
+  await page.waitForURL('**/details.html')
+
+  await page.getByLabel('Country').focus()
+  await page.keyboard.press('ArrowDown')
+  await recorder.confirmed('select "Country"')
+  await page.getByLabel('Country').click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await recorder.confirmed('select "Country"')
+
+  const flow = await recorder.save('checkout')
+  const saved = JSON.parse(await readFile(join(flow, 'flow.json'), 'utf8'))
+  expect(saved.steps).toHaveLength(recorder.steps)
+  expect((await readdir(flow)).sort()).toEqual(['assets', 'flow.json', 'steps'])
+  expect((await readdir(join(flow, 'steps', '01'))).sort()).toEqual(['dom.html', 'screenshot.png', 'step.json', 'styles.css'])
+  measure(`${recorder.steps} steps for ${recorder.steps - 1} interactions`)
+})
+
+test('C4 a text field counts once, when committed', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/details.html`, { maskInputs: false })
+  const { page } = recorder
+  await recorder.record()
+  await page.getByLabel('Full name').focus()
+  await page.keyboard.type('Aino')
+  await page.waitForTimeout(1500)
+  await expect(recorder.status).toHaveText('Recorded: start · step 1')
+  await page.keyboard.press('Tab')
+  await recorder.confirmed('text field "Full name"')
+
+  // Leaving the field by submitting the form gives the field's step and the click's step.
+  await page.getByLabel('Full name').focus()
+  await page.keyboard.type(' Virtanen')
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Review order' }).click()
+  await expect(recorder.status).toHaveText('Recorded: button "Review order" · step 4')
+  const field = await readStep(await recorder.stepDir(3))
+  expect(field.interaction).toMatchObject({ kind: 'input', element: { name: 'Full name' } })
+  expect(field.url).toContain('/details.html')
+  expect(await readFile(join(await recorder.stepDir(3), 'dom.html'), 'utf8')).toContain('Deliver to Aino Virtanen')
+  expect((await readStep(await recorder.stepDir(4))).url).toContain('/review.html')
+  measure('text field once')
+})
+
+test('C4 Snap keeps a menu open', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  const { page, button } = recorder
+  await recorder.record()
+  await page.getByRole('button', { name: 'Options' }).click()
+  await recorder.confirmed('button "Options"')
+  await button('Snap').click()
+  const stepDir = await recorder.confirmed('snap')
+  await expect(page.getByRole('menu')).toBeVisible()
+  expect(await readFile(join(stepDir, 'dom.html'), 'utf8')).toContain('Save for later')
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await recorder.confirmed('menuitem "Remove"')
+  measure('Snap with open menu')
+})
+
+test('C5 the bar survives navigation and stays out of the way', async ({ open, viewer }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  const { page, bar } = recorder
+  const boxes = () =>
+    [...document.body.querySelectorAll('*')].map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      return [el.localName, x, y, width, height]
+    })
+  const plain = await viewer.newPage({ viewport: { width: 1440, height: 900 } })
+  await plain.goto(`${DEV_URL}/`, { waitUntil: 'networkidle' })
+  await recorder.record()
+  await expect(bar.getByRole('button', { name: 'Stop' })).toBeVisible()
+  const withBar = await page.evaluate(boxes)
+  expect(withBar).toEqual(await plain.evaluate(boxes))
+
+  const stepDir = await recorder.stepDir(1)
+  expect(await readFile(join(stepDir, 'dom.html'), 'utf8')).not.toMatch(/design-mode-bar|Snap/)
+  const saved = PNG.sync.read(await readFile(join(stepDir, 'screenshot.png')))
+  const pixels = difference(PNG.sync.read(await plain.screenshot()), saved)
+  expect(pixels).toBe(0)
+
+  await page.getByRole('link', { name: 'Choose delivery' }).click()
+  await recorder.confirmed('link "Choose delivery"')
+  await page.waitForURL('**/delivery.html')
+  await expect(recorder.status).toHaveText('Recorded: link "Choose delivery" · step 2')
+  await expect(recorder.button('Stop')).toBeEnabled()
+  await page.getByRole('checkbox').click()
+  await recorder.confirmed('checkbox "Leave it at the door"')
+  measure(`${withBar.length} elements unmoved, bar in screenshot ${percent(pixels)}`)
+})
+
+test('C5 the bar follows into a new tab', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  await recorder.record()
+  const link = recorder.page.getByRole('link', { name: 'Choose delivery' })
+  await link.evaluate((el) => el.setAttribute('target', '_blank'))
+  const [tab] = await Promise.all([recorder.session.context.waitForEvent('page'), link.click()])
+  await recorder.confirmed('link "Choose delivery"')
+  await tab.getByRole('checkbox').click()
+  await expect(tab.locator('design-mode-bar').getByRole('status')).toHaveText('Recorded: checkbox "Leave it at the door" · step 3')
+  measure('works in a new tab')
+})
+
+test('C5 the bar can be used while a modal dialog is open', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  await recorder.record()
+  await recorder.page.evaluate(() => {
+    const dialog = document.createElement('dialog')
+    dialog.textContent = 'Are you sure?'
+    document.body.append(dialog)
+    dialog.showModal()
+  })
+  await recorder.button('Snap').click()
+  await recorder.confirmed('snap')
+  measure('usable over a modal')
+})
+
+test('C5 the bar reports a failed capture', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/delivery.html`)
+  await recorder.record()
+  const steps = join(await recorder.recordingDir(), 'steps')
+  await chmod(steps, 0o500)
+  await recorder.page.getByRole('checkbox').click()
+  await expect(recorder.status).toContainText('Capture failed: checkbox "Leave it at the door"')
+  expect(await readdir(steps)).toEqual(['01'])
+  await chmod(steps, 0o700)
+  await recorder.page.getByRole('checkbox').click()
+  await recorder.confirmed('checkbox "Leave it at the door"')
+  measure('failure reported')
+})
+
+test('C6 nothing is recorded before the warning is accepted', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/delivery.html`)
+  const { page, button, status, bar, project } = recorder
+  await page.getByRole('checkbox').click()
+  await button('Record').click()
+  await expect(status).toHaveText("Captured pages, including any customer data on them, can be sent to your agent's model.")
+  await page.getByText('Express delivery').click()
+  await page.waitForTimeout(1500)
+  expect(await readdir(project)).toEqual(['.gitignore'])
+  await button('Cancel').click()
+  await expect(button('Record')).toBeEnabled()
+  await expect(button('Snap')).toBeDisabled()
+  expect(await readdir(project)).toEqual(['.gitignore'])
+  expect(await readFile(join(project, '.gitignore'), 'utf8')).toBe('.designmode/\n')
+
+  await recorder.record()
+  await recorder.save('first')
+  await button('Record').click()
+  await expect(status).toHaveText('Recorded: start · step 1')
+  await expect(bar.getByText('customer data')).toHaveCount(0)
+  measure('0 files before acceptance')
+})
+
+for (const maskInputs of [true, false]) {
+  test(`C7 typed values with maskInputs ${maskInputs ? 'on' : 'off'}`, async ({ open }) => {
+    const typed = 'Zyx Quorvath & Sons 48213'
+    const recorder = await open(`${PROD_URL}/details.html`, { maskInputs })
+    const { page } = recorder
+    await recorder.record()
+    await page.getByLabel('Full name').focus()
+    await page.keyboard.type(typed)
+    await recorder.button('Snap').click()
+    const snapDir = await recorder.confirmed('snap')
+    const repeated = await page.getByTestId('greeting').evaluate((greeting) => {
+      const range = document.createRange()
+      range.selectNode(greeting.lastChild!) // "Deliver to " is a text of its own.
+      const { x, y, width, height } = range.getBoundingClientRect()
+      return { x, y, width, height }
+    })
+    const areas = [(await page.getByLabel('Full name').boundingBox())!, repeated]
+    await page.keyboard.press('Tab')
+    await recorder.confirmed('text field "Full name"')
+    await page.getByRole('button', { name: 'Review order' }).click()
+    await recorder.confirmed('button "Review order"')
+    expect(page.url()).toContain('name=Zyx')
+    const flow = await recorder.save('masked')
+
+    const files = (await readdir(flow, { recursive: true })).filter((file) => /\.(html|css|json)$/.test(file))
+    const texts = await Promise.all(files.map((file) => readFile(join(flow, file), 'utf8')))
+    const leaks = files.filter((_, i) => /quorvath|48213/i.test(texts[i]!))
+    const image = PNG.sync.read(await readFile(join(flow, 'steps', snapDir.slice(-2), 'screenshot.png')))
+    const colours = areas.map((area) => coloursIn(image, area))
+    if (!maskInputs) {
+      // The same checks find the value when it is there.
+      expect(leaks.length).toBeGreaterThan(0)
+      for (const count of colours) expect(count).toBeGreaterThan(10)
+      return
+    }
+    expect(leaks).toEqual([])
+    expect(colours).toEqual([1, 1])
+    measure(`0 of ${files.length} text files contain the value, field masked in screenshot`)
+  })
+}
+
+test('C7 a value stays masked after the app clears its field', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/details.html`)
+  const { page } = recorder
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<input aria-label="New item"><ul></ul>')
+    const field = document.querySelector<HTMLInputElement>('body > input')!
+    field.onkeydown = ({ key }) => {
+      if (key !== 'Enter') return
+      document.querySelector('ul')!.insertAdjacentHTML('beforeend', `<li>${field.value}</li>`)
+      field.value = ''
+    }
+  })
+  await recorder.record()
+  await page.getByLabel('New item').focus()
+  for (const item of ['Quorvath lamp', 'Zyx chair']) {
+    await page.keyboard.type(item)
+    await page.keyboard.press('Enter')
+  }
+  await recorder.button('Snap').click()
+  const html = await readFile(join(await recorder.confirmed('snap'), 'dom.html'), 'utf8')
+  expect(html).toContain('<li')
+  expect(html).not.toMatch(/quorvath|zyx/i)
+  measure('earlier values masked too')
+})
+
+function coloursIn(image: PNG, { x, y, width, height }: { x: number; y: number; width: number; height: number }) {
+  const colours = new Set<number>()
+  for (let row = Math.ceil(y); row < Math.floor(y + height); row++)
+    for (let column = Math.ceil(x); column < Math.floor(x + width); column++)
+      colours.add(image.data.readUInt32BE((row * image.width + column) * 4))
+  return colours.size
+}
