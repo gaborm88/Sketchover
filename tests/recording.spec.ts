@@ -16,6 +16,9 @@ test('C4 clicks, labels, keyboard changes and Snap', async ({ open }) => {
   expect(step.interaction.element.box.width).toBeGreaterThan(0)
   const before = await readFile(join(await recorder.stepDir(1), 'dom.html'), 'utf8')
   expect(before).toContain(`data-dm-id="${step.interaction.element.elementId}"`)
+  // Every element names its component, not only the clicked one.
+  expect(before.match(/<label [^>]*data-dm-component="DeliveryOptions"/g)).toHaveLength(3)
+  expect(before).toMatch(/<canvas [^>]*data-dm-component="RouteMap"/)
 
   await page.getByRole('radio', { name: 'Standard delivery' }).click()
   await recorder.confirmed('radio "Standard delivery"')

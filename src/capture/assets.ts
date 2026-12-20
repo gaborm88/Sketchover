@@ -8,6 +8,17 @@ const EXTENSIONS: Record<string, string> = {
 }
 const FETCH_TIMEOUT = 3000
 
+const MIMES: Record<string, string> = {
+  svg: 'image/svg+xml', jpg: 'image/jpeg', ico: 'image/x-icon', bin: 'application/octet-stream',
+  html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json',
+}
+
+/** The type of a saved file, from its extension. */
+export function mimeOf(file: string) {
+  const extension = file.split('.').at(-1)!
+  return MIMES[extension] ?? `${/^(woff2?|ttf|otf|sfnt|collection)$/.test(extension) ? 'font' : 'image'}/${extension}`
+}
+
 export function makeAsset(body: Buffer, mime: string): Asset {
   const extension = EXTENSIONS[mime] ?? /^(?:image|font)\/([\w-]+)$/.exec(mime)?.[1] ?? 'bin'
   return { file: `${createHash('sha256').update(body).digest('hex').slice(0, 16)}.${extension}`, body, mime }

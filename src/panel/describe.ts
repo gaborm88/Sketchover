@@ -1,4 +1,5 @@
-import { boxOf, elementId, isTextField } from '../capture/page.ts'
+import { boxOf, componentOf, elementId, isTextField } from '../capture/page.ts'
+import { selectorOf } from '../capture/selector.ts'
 import type { ElementInfo } from '../capture/types.ts'
 
 const ROLES = ['button', 'link', 'radio', 'checkbox', 'switch', 'tab', 'option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'combobox', 'textbox']
@@ -51,36 +52,6 @@ function nameOf(el: Element, selector: string) {
     el.getAttribute('name'),
   ]
   return candidates.map(tidy).find(Boolean) ?? selector
-}
-
-function selectorOf(el: Element): string {
-  const root = el.getRootNode() as Document | ShadowRoot
-  const unique = (selector: string) => root.querySelectorAll(selector).length === 1
-  const path: string[] = []
-  for (let node: Element | null = el; node; node = node.parentElement) {
-    const id = node.id && `#${CSS.escape(node.id)}`
-    const testId = node.getAttribute('data-testid')
-    const own = [id, testId && `[data-testid=${CSS.escape(testId)}]`].find((selector) => selector && unique(selector))
-    if (own) return [own, ...path].join(' > ')
-    const twins = [...(node.parentNode?.children ?? [])].filter((other) => other.localName === node!.localName)
-    path.unshift(twins.length > 1 ? `${node.localName}:nth-of-type(${twins.indexOf(node) + 1})` : node.localName)
-  }
-  return path.join(' > ')
-}
-
-type Fiber = { type: unknown; _debugOwner?: Fiber | null }
-
-/** The component that rendered the element. Only React dev builds keep this. */
-function componentOf(el: Element): string | null {
-  const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'))
-  let owner = key ? (el as unknown as Record<string, Fiber>)[key]!._debugOwner : null
-  for (; owner; owner = owner._debugOwner) {
-    const type = owner.type as { displayName?: string; name?: string; render?: { displayName?: string; name?: string } } | null
-    const name = type?.displayName || type?.name || type?.render?.displayName || type?.render?.name
-    // Styling wrappers say nothing about the app's own components.
-    if (name && !/^(styled\.|Styled\(|Emotion)/.test(name)) return name
-  }
-  return null
 }
 
 export function describe(el: Element): ElementInfo {

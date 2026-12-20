@@ -5,6 +5,7 @@ import type { JSONReport, JSONReportSpec, JSONReportSuite } from '@playwright/te
 
 const CHECKS = {
   C1: 'Types', C2: 'Fidelity', C3: 'Negative control', C4: 'Interactions', C5: 'Bar', C6: 'Warning', C7: 'Masking', C8: 'Settling', C9: 'Google',
+  C10: 'Plan view', C11: 'Loop', C12: 'Operations', C13: 'Copies', C14: 'Flow scope', C15: 'Save', C16: 'Server', C17: 'Untrusted content', C18: 'Resume',
 }
 const REPORT = 'test-results/report.json'
 const run = (...args: string[]) =>
@@ -19,12 +20,12 @@ function runTests(...args: string[]) {
   return (JSON.parse(readFileSync(REPORT, 'utf8')) as JSONReport).suites.flatMap(specs)
 }
 // The time limit and the live site are tested without other tests competing for the machine.
-const results = [...runTests('--grep-invert', 'C8|C9'), ...runTests('--grep', 'C8|C9', '--workers', '1')]
+const results = [...runTests('--grep-invert', 'C8 |C9 '), ...runTests('--grep', 'C8 |C9 ', '--workers', '1')]
 
 console.log()
 let allPass = true
 for (const [id, name] of Object.entries(CHECKS)) {
-  const specs = results.filter((spec) => spec.title.startsWith(id))
+  const specs = results.filter((spec) => spec.title.startsWith(`${id} `))
   const annotations = specs.flatMap((spec) => spec.tests).flatMap((test) => test.annotations)
   const pass = id === 'C1' ? typesPass : specs.length > 0 && specs.every((spec) => spec.ok && spec.tests.every((test) => test.status === 'expected'))
   const result = pass ? 'PASS' : annotations.some(({ type }) => type === 'blocked') ? 'BLOCKED' : 'FAIL'

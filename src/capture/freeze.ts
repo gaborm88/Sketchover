@@ -11,7 +11,7 @@ const NODE_ELEMENT = 2
 const NODE_TEXT = 3
 const DROPPED = ['script', 'noscript', 'base', 'source', 'track', BAR_TAG]
 const DROPPED_ATTRIBUTES = ['srcset', 'sizes', 'loading', 'crossorigin', 'integrity', 'nonce', 'ping', 'srcdoc', 'controls', 'poster']
-const NEVER_REDACTED = ['id', 'class', 'style', 'for', 'type', 'name', 'data-dm-id']
+const NEVER_REDACTED = ['id', 'class', 'style', 'for', 'type', 'name', 'data-dm-id', 'data-dm-component']
 const BLANK = 'data:,'
 // The browser's own focus ring, in the weakest layer because any page style beats it.
 const FOCUS_RING =

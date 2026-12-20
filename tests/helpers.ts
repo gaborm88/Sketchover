@@ -45,7 +45,7 @@ export function measure(text: string) {
   test.info().annotations.push({ type: 'measure', description: text })
 }
 
-async function openRecorder(url: string, options: Partial<Options> = {}) {
+export async function openRecorder(url: string, options: Partial<Options> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dm-test-'))
   const project = join(dir, 'project')
   await mkdir(project)

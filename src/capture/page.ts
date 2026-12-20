@@ -152,6 +152,21 @@ function lateFonts() {
     .map((face) => unquoted(face.family))
 }
 
+type Fiber = { type: unknown; _debugOwner?: Fiber | null }
+
+/** The component that rendered the element. Only React dev builds keep this. */
+export function componentOf(el: Element): string | null {
+  const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'))
+  let owner = key ? (el as unknown as Record<string, Fiber>)[key]!._debugOwner : null
+  for (; owner; owner = owner._debugOwner) {
+    const type = owner.type as { displayName?: string; name?: string; render?: { displayName?: string; name?: string } } | null
+    const name = type?.displayName || type?.name || type?.render?.displayName || type?.render?.name
+    // Styling wrappers say nothing about the app's own components.
+    if (name && !/^(styled\.|Styled\(|Emotion)/.test(name)) return name
+  }
+  return null
+}
+
 const STATES = ['hover', 'focus', 'focus-visible', 'focus-within']
 
 export function read(maskInputs: boolean): PageSnapshot {
@@ -168,6 +183,8 @@ export function read(maskInputs: boolean): PageSnapshot {
     }
     if (!(node instanceof Element)) return
     const { attributes } = saved as serializedElementNodeWithId
+    const component = componentOf(node)
+    if (component) attributes['data-dm-component'] = component
     for (const state of STATES) if (node.matches(`:${state}`)) attributes[`data-dm-${state}`] = ''
     if (node.scrollTop || node.scrollLeft) {
       const { scrollLeft: x, scrollTop: y, clientWidth: w, clientHeight: h } = node
