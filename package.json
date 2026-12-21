@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "workspaces": [
+    "examples/ui"
+  ],
   "bin": {
     "dm": "src/cli/main.ts"
   },
@@ -19,7 +22,8 @@
   "dependencies": {
     "esbuild": "^0.28.2",
     "playwright": "^1.66.1",
-    "rrweb-snapshot": "^2.4.1"
+    "rrweb-snapshot": "^2.4.1",
+    "typescript": "^7.1.2"
   },
   "devDependencies": {
     "@emotion/react": "^11.14.0",
@@ -39,7 +43,6 @@
     "react-dom": "^19.3.1",
     "styled-components": "^6.7.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.1.2",
     "vite": "^8.4.4"
   }
 }

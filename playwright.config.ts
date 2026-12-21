@@ -17,5 +17,11 @@ export default defineConfig({
       command: `${example} build examples/checkout --outDir ../../test-results/example --emptyOutDir && ${example} preview examples/checkout --outDir ../../test-results/example --port ${new URL(PROD_URL).port} --strictPort`,
       url: PROD_URL,
     },
+    {
+      // Tests serve the build themselves, to count and stop the requests for it.
+      command: 'npm run build-storybook -w @example/ui -- --output-dir ../../test-results/storybook --quiet && npx vite preview examples/ui --outDir ../../test-results/storybook --port 6006 --strictPort',
+      url: 'http://localhost:6006/index.json',
+      env: { STORYBOOK_DISABLE_TELEMETRY: '1' },
+    },
   ],
 })

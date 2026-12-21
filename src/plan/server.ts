@@ -134,6 +134,7 @@ export class PlanServer {
       },
       reply: () => this.plan.reply(String(body.text), body.operations, this.delivered),
       save: async () => ({ files: await this.plan.save(String(body.notes)) }),
+      validate: () => this.plan.validate(),
     }[path]
     if (!action) return send(response, 404, { error: 'Not found' })
     const done = this.queue.then(action)

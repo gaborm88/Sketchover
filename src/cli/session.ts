@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import { type BrowserContext, chromium, type Page } from 'playwright'
 import { bundle, type Capture, Capturer, writeStep } from '../capture/capture.ts'
 import type { BarState, Interaction, Message } from '../capture/types.ts'
+import { readConfig } from './config.ts'
 
 export type Options = {
   url: string
   /** The project whose `.designmode/` receives the flows. */
   cwd: string
+  /** Wins over the config. */
   maskInputs?: boolean
   headless?: boolean
   profileDir?: string
@@ -24,6 +26,7 @@ export class Session {
   context!: BrowserContext
   private capturer!: Capturer
   private options: Options
+  private viewport = VIEWPORT
   private accepted = false
   private state: BarState = { mode: 'idle', status: 'Ready to record', failed: false }
   private recording: Recording | null = null
@@ -39,16 +42,18 @@ export class Session {
   }
 
   static async open(options: Options) {
-    const session = new Session(options)
+    const { capture } = await readConfig(options.cwd)
+    const session = new Session({ ...options, maskInputs: options.maskInputs ?? capture?.maskInputs ?? true })
+    session.viewport = capture?.viewport ?? VIEWPORT
     await ignoreCaptures(options.cwd)
     // Outside the project, because it holds login cookies.
     const profileDir = options.profileDir ?? join(homedir(), '.design-mode', 'profile')
     const [context, script] = await Promise.all([
-      chromium.launchPersistentContext(profileDir, { headless: options.headless ?? false, viewport: VIEWPORT }),
+      chromium.launchPersistentContext(profileDir, { headless: options.headless ?? false, viewport: session.viewport }),
       bundle(join(import.meta.dirname, '../panel/inject.ts')),
     ])
     session.context = context
-    session.capturer = await Capturer.create(context, options.maskInputs ?? true)
+    session.capturer = await Capturer.create(context, session.options.maskInputs!)
     // Without a listener, Playwright dismisses the app's alert() and confirm() dialogs by itself.
     context.on('dialog', () => {})
     await context.exposeBinding('dmSend', ({ page, frame }, message: Message) =>
@@ -172,8 +177,8 @@ export class Session {
     const summary = {
       name: name.trim() || slug,
       recordedAt: new Date().toISOString(),
-      viewport: VIEWPORT,
-      maskInputs: this.options.maskInputs ?? true,
+      viewport: this.viewport,
+      maskInputs: this.options.maskInputs,
       steps,
     }
     await writeFile(join(dir, 'flow.json'), `${JSON.stringify(summary, null, 2)}\n`)

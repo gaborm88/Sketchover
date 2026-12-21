@@ -1,0 +1,11 @@
+.ui-stepper { font-family: var(--ui-font-family); color: var(--ui-color-text); }
+.ui-stepper__title { margin: 0 0 var(--ui-space-2); font-size: var(--ui-font-size-1); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ui-color-muted); }
+.ui-stepper__steps { display: flex; gap: var(--ui-space-2); margin: 0; padding: 0; list-style: none; }
+.ui-stepper__step { display: flex; flex: 1; align-items: center; gap: var(--ui-space-2); font-size: var(--ui-font-size-1); }
+.ui-stepper__step:first-child { flex: none; }
+.ui-stepper__step:not(:first-child)::before { content: ''; flex: 1; height: 2px; border-radius: var(--ui-radius-full); background: var(--ui-color-border); }
+.ui-stepper__step.is-done::before, .ui-stepper__step.is-current::before { background: var(--ui-color-primary); }
+.ui-stepper__dot { display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid var(--ui-color-border); border-radius: var(--ui-radius-full); background: var(--ui-color-white); font-weight: 700; box-sizing: border-box; }
+.is-done .ui-stepper__dot { border-color: var(--ui-color-primary); background: var(--ui-color-primary); color: var(--ui-color-white); }
+.is-current .ui-stepper__dot { border-color: var(--ui-color-primary); color: var(--ui-color-primary); }
+.ui-stepper--compact .ui-stepper__dot { width: 22px; height: 22px; font-size: 11px; }

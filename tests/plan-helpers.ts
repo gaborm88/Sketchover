@@ -86,7 +86,7 @@ export function run(cwd: string, args: string[]) {
   return { child, done, output: () => stdout }
 }
 
-async function openPlan(project: string, page: Page) {
+export async function openPlan(project: string, page: Page) {
   const foreign: Request[] = []
   let opened: ChildProcess | null = null
   page.on('request', (request) => {
@@ -174,4 +174,31 @@ async function openPlan(project: string, page: Page) {
 export function compare(a: PNG, b: PNG) {
   expect([a.width, a.height]).toEqual([b.width, b.height])
   return pixelmatch(a.data, b.data, undefined, a.width, a.height, { threshold: 0.1 }) / (a.width * a.height)
+}
+
+/** A picture of one element alone on white, at a place that does not depend on its page. */
+export async function pictureOf(page: Page, id: string, at: { x: number; y: number } | null) {
+  const el = page.locator(`[data-dm-id="${id}"]`)
+  const text = await el.innerText()
+  await el.evaluate((el, at) => {
+    const own = `[data-dm-id="${el.getAttribute('data-dm-id')}"]`
+    const sheet = document.createElement('style')
+    // Moves by whole and part pixels, because text is drawn differently in between.
+    const { x, y } = el.getBoundingClientRect()
+    const move = at ? `position:relative!important;left:${at.x - x}px!important;top:${at.y - y}px!important` : ''
+    sheet.textContent = `html{background:#fff!important}
+      :has(${own}):not(html){background:none!important;border-color:transparent!important;box-shadow:none!important;overflow:visible!important}
+      body *:not(${own}, ${own} *, :has(${own})){visibility:hidden!important}
+      ${own}${own}${own}{${move}}`
+    document.head.append(sheet)
+  }, at)
+  const box = (await el.boundingBox())!
+  const { height, minHeight } = await el.evaluate((el) => {
+    const { height, minHeight } = getComputedStyle(el)
+    return { height, minHeight }
+  })
+  const clip = { x: Math.floor(box.x) - 2, y: Math.floor(box.y) - 2, width: Math.ceil(box.width) + 5, height: Math.ceil(box.height) + 5 }
+  const image = PNG.sync.read(await page.screenshot({ animations: 'disabled', clip }))
+  await page.close()
+  return { image, text, box, height, minHeight }
 }

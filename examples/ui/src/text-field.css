@@ -1,0 +1,4 @@
+.ui-text-field { display: grid; gap: var(--ui-space-1); margin: var(--ui-space-4) 0; font-family: var(--ui-font-family); color: var(--ui-color-text); }
+.ui-text-field__label { font-size: var(--ui-font-size-1); font-weight: 700; }
+.ui-text-field__input { padding: var(--ui-space-3); border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-2); font: 400 var(--ui-font-size-2) var(--ui-font-family); background: var(--ui-color-white); }
+.ui-text-field__input:focus { outline: 3px solid var(--ui-color-border); border-color: var(--ui-color-primary); }

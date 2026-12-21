@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mimeOf } from '../capture/assets.ts'
 import type { Rect } from '../capture/types.ts'
-import { describeChange } from './changes.ts'
+import type { Catalog } from '../catalog/catalog.ts'
+import { describeChange, jsxOf } from './changes.ts'
 import { type Plan, type RecordedStep, reasonFor } from './plan.ts'
-import type { Annotation } from './types.ts'
+import type { Annotation, Report } from './types.ts'
 
 const COLUMN = 680
 const STYLE = `
@@ -110,7 +111,28 @@ ${sections.join('\n')}
 `
 }
 
-export function specMd(plan: Plan, notes: string) {
+const HOW = {
+  variant: 'as in the catalog',
+  story: 'rendered by its story',
+  placeholder: 'shown as a placeholder: it has no story',
+}
+
+/** The design system check, or why there was none. */
+function checkMd(report: Report | null, plain: (text: string) => string) {
+  if (!report) return 'Not checked: the project has no design system in designmode.config.ts, or no catalog from "dm catalog".\n'
+  const at = ({ operation, step, element }: Report['problems'][number]) =>
+    [operation && `operation ${operation}`, step && `step ${step}`, element].filter(Boolean).join(', ')
+  return [
+    report.ok ? 'Passed.' : `Failed, with ${report.problems.length} problem${report.problems.length > 1 ? 's' : ''}:`,
+    ...(report.problems.length ? ['', ...report.problems.map((problem) => `- ${plain(`${at(problem)}: ${problem.message}`)}`)] : []),
+    ...(report.newComponents.length
+      ? ['', 'New components, which the design system does not have:', '', ...report.newComponents.map(({ component, steps }) => `- ${plain(component)}, in steps ${steps.join(', ')}`)]
+      : []),
+    '',
+  ].join('\n')
+}
+
+export function specMd(plan: Plan, notes: string, catalog: Catalog | null) {
   const order = orderOf(plan)
   // Texts of the app are not Markdown. A masked value is not what the app shows.
   const plain = (text: string) => text.replace(/[\\<*_`[\]]/g, '\\$&')
@@ -121,6 +143,14 @@ export function specMd(plan: Plan, notes: string) {
     const { title, url, viewport, interaction } = plan.steps.find((other) => other.step === step)!
     const changes = changesOn(plan, step)
     const components = new Set(changes.flatMap(({ applied: { target, to, source } }) => [target, to, source].flatMap((ref) => ref?.component ?? [])))
+    const importOf = (name: string) => catalog?.components.find((other) => other.name === name)?.import
+    const involved = [...components].map((name) => (importOf(name) ? `${plain(name)} from ${code(importOf(name)!)}` : plain(name)))
+    const placed = removed
+      ? []
+      : plan.result.steps.find((other) => other.step === step)!.placed.map(({ id, component, props }) => {
+          const rendered = plan.result.applied[Number(/^op(\d+)-/.exec(id)![1]) - 1]?.rendered
+          return `- ${code(jsxOf(component, props))} from ${code(rendered?.import ?? importOf(component) ?? '')}${rendered ? `, ${HOW[rendered.how]}` : ''}`
+        })
     const checks = removed
       ? [`The flow has no such step. Its steps are ${order.join(', ')}.`]
       : [
@@ -133,7 +163,7 @@ export function specMd(plan: Plan, notes: string) {
 ${plain(reasonFor(interaction))}, at ${url}
 
 ${changes.length ? changes.map(({ op, applied }, i) => `${i + 1}. ${plain(describeChange(op, applied))}`).join('\n') : 'No changes.'}
-${components.size ? `\nComponents involved: ${[...components].map(plain).join(', ')}\n` : ''}
+${placed.length ? `\nComponents placed:\n\n${placed.join('\n')}\n` : ''}${components.size ? `\nComponents involved: ${involved.join(', ')}\n` : ''}
 Acceptance check:
 
 ${checks.map((check) => `- [ ] ${check}`).join('\n')}
@@ -145,6 +175,9 @@ ${checks.map((check) => `- [ ] ${check}`).join('\n')}
     const component = `### ${plain(op.component.trim())}\n\n${fence(op.html)}\n`
     added.set(component, [...(added.get(component) ?? []), ...plan.result.applied[i]!.steps])
   }
+  const tokens = plan.operations.flatMap((op) =>
+    op.op === 'setToken' ? [`- ${code(op.token)}: ${code(catalog?.tokens[op.token] ?? '')} becomes ${code(op.value)}, in every step`] : [],
+  )
   return `# Plan: ${plan.name}
 
 Changes to the recorded flow ${plan.flow}. Steps in the plan: ${order.join(', ')}. See plan.html for pictures and changes.json for the exact operations.
@@ -152,9 +185,22 @@ ${notes.trim() && `\n${notes.trim()}\n`}
 ## Steps
 
 ${steps.join('\n')}
+## Design system changes
+
+${tokens.join('\n') || 'None.'}
+
+## Design system check
+
+${checkMd(plan.check, plain)}
 ## New components needed
 
 ${[...added].map(([component, steps]) => `${component}\nUsed in step ${[...new Set(steps)].join(', ')}.\n`).join('\n') || 'None.\n'}`
+}
+
+/** Inline code that may hold backticks. */
+function code(text: string) {
+  const ticks = '`'.repeat(Math.max(1, ...[...text.matchAll(/`+/g)].map(([run]) => run.length + 1)))
+  return ticks.length > 1 || text.startsWith('`') || text.endsWith('`') ? `${ticks} ${text} ${ticks}` : `${ticks}${text}${ticks}`
 }
 
 function fence(code: string) {

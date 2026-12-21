@@ -9,6 +9,8 @@ You change a frozen copy of the user's app while they watch. They click elements
 
 Flows are in `.designmode/flows/<flow>/`. If there is none, ask the user to record one with `dm open <url>`.
 
+If the project has a `designmode.config.ts` with a `ds` section, it has a design system. Run `dm catalog` before you start, and read `.designmode/catalog.json`. Each component there has its `import` path, its `props` with their types, allowed `values`, defaults and whether they are `required`, and its `variants`. `tokens` lists the design tokens with their values. If `dm catalog` says Storybook is unreachable, tell the user that placed components may show as placeholders.
+
 ## The loop
 
 1. Start `dm plan <flow> --name <plan>` **in the background** and wait until it prints that the plan is open. It runs until the plan ends. The same name continues an earlier plan. If it says a plan is already open, use that one.
@@ -37,7 +39,10 @@ A file holds a JSON list. Either all of them apply or none do, and the error nam
   { "op": "remove", "step": "04", "target": "5296f7-50" },
   { "op": "move", "step": "04", "target": "5296f7-34", "position": "after", "to": "5296f7-60" },
   { "op": "insert", "step": "04", "target": "5296f7-34", "position": "after", "from": { "step": "06", "element": "a1b2c3-12" } },
-  { "op": "replace", "step": "04", "target": "5296f7-32", "component": "ProgressBar", "html": "<p>Step 2 of 3</p>" },
+  { "op": "replace", "step": "04", "target": "5296f7-32", "component": "Stepper", "props": { "steps": 3, "current": 2 } },
+  { "op": "setProps", "step": "04", "target": "op5-1", "props": { "variant": "compact" } },
+  { "op": "insert", "step": "04", "target": "5296f7-34", "position": "after", "component": "PromoBanner", "html": "<p>Free returns</p>" },
+  { "op": "setToken", "token": "--ui-color-primary", "value": "var(--ui-color-blue-700)" },
   { "op": "removeStep", "step": "06" },
   { "op": "moveStep", "step": "08", "position": "before", "to": "07" }
 ]
@@ -49,7 +54,10 @@ A file holds a JSON list. Either all of them apply or none do, and the error nam
 - `from` copies an element as it was recorded in any step, with its look. Prefer it, because then the plan is made of parts the app already has. To change a copy, target its new ID afterwards.
 - A copy keeps the width it was recorded with and has no hover styles. If it is wider than its new place, rebuild it there with `html` under the name of the existing component, and say in your notes that the component exists and only has to fit.
 - Links keep their target. When you remove a step, list the links that led to it under `## Open questions` in your notes.
-- `html` is for what the app does not have. It must be one element, and `component` names it. It is listed as a new component to build. Style it with `style` attributes that match the app. Scripts, style sheets and external images are left out.
+- `component` with `props` places a component of the design system's catalog, rendered as the design system renders it, at the width of its place. Props are JSON. `children` is text only. Give every required prop, and only values the catalog allows. When the user asks for something the design system has, use this, not `html`.
+- `setProps` changes some props of a component placed with `props`, and renders it again under a new ID. A component that was recorded has no props to change: `replace` it with `component` and all its `props`.
+- `setToken` changes a design token in every step. The value is another token, as `var(--name)`, or a CSS value. Ask the user first, because it is a change to the design system.
+- `html` is for what neither the app nor the design system has. It must be one element, and `component` names it. It is listed as a new component to build. Style it with `style` attributes that match the app. If there is a design system, use its tokens, as `var(--name)`, for colors, spacing, radius and font sizes, and only classes the step's stylesheets have. Scripts, style sheets and external images are left out.
 - The reply lists what each operation did. `added` is the ID of a new element, `op<N>-1`, where N counts all operations of the plan. The elements inside it are `op<N>-2` and so on, in document order. Read them from the plan's `dom.html`.
 - `"scope": "flow"` on an element operation changes the element on every step that has it. **Ask the user before you use it**, and tell them afterwards which steps changed.
 - Operations are added to the plan and there is no undo. To bring back a removed element, insert it `from` the same step. A removed step cannot come back, so ask before you use `removeStep`.
@@ -59,6 +67,8 @@ A page is often in the flow more than once, for example empty and filled in. Mak
 When you merge two steps, copy the parts over, remove the buttons and links that led to the step that goes away, and then remove that step. Keep one main button per step.
 
 ## Saving
+
+If there is a design system, run `dm validate` first. It prints a report as JSON and shows it to the user. Fix every problem with more operations until it passes. New components made with `html` are listed in it but are not problems.
 
 Write your notes to a Markdown file outside the source tree, with a `## Goal` and an `## Open questions` section. Then run `dm save --notes <file>`. Pass the notes every time, because each save writes the files again.
 

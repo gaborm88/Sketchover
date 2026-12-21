@@ -1,0 +1,18 @@
+{
+  "name": "@example/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build-storybook": "storybook build",
+    "serve-storybook": "vite preview --outDir storybook-static --port 6006 --strictPort"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "^11.0.7",
+    "storybook": "^11.0.7"
+  }
+}

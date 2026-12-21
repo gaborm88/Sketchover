@@ -3,6 +3,7 @@ import '@fontsource/inter/latin-700.css'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import styled, { createGlobalStyle } from 'styled-components'
+import { Button, TextField } from '@example/ui'
 
 const GlobalStyle = createGlobalStyle`
   :root { --pad: 28px; }
@@ -25,16 +26,6 @@ const Field = styled.label`
   input, select { font: 400 16px 'Inter', sans-serif; padding: 11px; border: 1px solid #cbbfae; border-radius: 8px; background: #fff; }
   input:focus { outline: 3px solid #f2c48d; border-color: #b56a12; }
 `
-const Next = styled.button<{ $wide: boolean }>`
-  width: ${(p) => (p.$wide ? '100%' : 'auto')};
-  padding: 13px;
-  border: 0;
-  border-radius: 8px;
-  background: #b56a12;
-  color: #fff;
-  font: 700 16px 'Inter', sans-serif;
-  &:hover { background: #7f4707; }
-`
 
 function DetailsForm() {
   const [name, setName] = useState('')
@@ -43,10 +34,7 @@ function DetailsForm() {
       <GlobalStyle />
       <h1>Your details</h1>
       <form action="/review.html">
-        <Field>
-          Full name
-          <input name="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="As on your ID" />
-        </Field>
+        <TextField label="Full name" name="name" value={name} onChange={setName} placeholder="As on your ID" />
         {name && <p data-testid="greeting">Deliver to {name}</p>}
         <Field>
           Country
@@ -56,7 +44,7 @@ function DetailsForm() {
             <option>Sweden</option>
           </select>
         </Field>
-        <Next $wide>Review order</Next>
+        <Button type="submit" wide>Review order</Button>
       </form>
     </Card>
   )

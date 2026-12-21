@@ -37,6 +37,10 @@ const CSS_TEXT = `
   .agent { padding: 14px 16px; color: #b4b7c2; border-bottom: 1px solid #33353d; }
   .agent.working { color: #ffd479; }
   .agent.waiting { color: #8fe0a6; }
+  .check { max-height: 40%; overflow-y: auto; padding: 12px 16px; border-bottom: 1px solid #33353d; overflow-wrap: anywhere; }
+  .check h2 { margin: 0; font-size: 13px; color: #8fe0a6; }
+  .check.failed-check h2 { color: #ff9c9c; }
+  .check ul { margin: 6px 0 0; padding-left: 18px; color: #d6d8df; }
   .chat { flex: 1; overflow-y: auto; padding: 16px; }
   .message { margin: 0 0 16px; overflow-wrap: anywhere; }
   .message h2 { margin: 0 0 2px; font-size: 12px; color: #b4b7c2; }
@@ -79,6 +83,7 @@ const hover = make('div', 'mark')
 const removed = make('div', 'removed', 'This step is removed in the plan.')
 const strip = make('ol', 'strip')
 const agent = make('div', 'agent')
+const check = make('section', 'check')
 const chat = make('div', 'chat')
 const form = make('form')
 const pendingList = make('div', 'pending')
@@ -258,9 +263,28 @@ function renderChat() {
   chat.scrollTop = chat.scrollHeight
 }
 
+function renderCheck() {
+  const report = state!.check
+  check.hidden = !report
+  if (!report) return
+  check.className = report.ok ? 'check' : 'check failed-check'
+  const at = ({ operation, step, element }: { operation?: number; step?: string; element?: string }) =>
+    [operation && `operation ${operation}`, step && `step ${step}`, element].filter(Boolean).join(', ')
+  const items = [
+    ...report.problems.map((problem) => `${at(problem)}: ${problem.message}`),
+    ...report.newComponents.map(({ component, steps }) => `New component ${component}, in steps ${steps.join(', ')}`),
+  ]
+  const list = make('ul')
+  list.append(...items.map((item) => make('li', '', item)))
+  const problems = report.problems.length
+  check.replaceChildren(make('h2', '', report.ok ? 'Design system check passed' : `Design system check: ${problems} problem${problems > 1 ? 's' : ''}`))
+  if (items.length) check.append(list)
+}
+
 function render() {
   renderStep()
   renderStrip()
+  renderCheck()
   renderChat()
 }
 
@@ -342,7 +366,7 @@ header.append(title, views)
 stepBox.append(frames.original, frames.plan, marks, hover, cover)
 stage.append(stepBox, removed)
 form.append(pendingList, failure, input, submit)
-aside.append(agent, chat, form)
+aside.append(agent, check, chat, form)
 document.body.append(header, stage, strip, aside)
 new ResizeObserver(fit).observe(stage)
 

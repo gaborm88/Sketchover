@@ -1,0 +1,14 @@
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ui-space-3) var(--ui-space-6);
+  border: 2px solid var(--ui-color-primary);
+  border-radius: var(--ui-radius-2);
+  font: 700 var(--ui-font-size-2) / 1.25 var(--ui-font-family);
+  cursor: pointer;
+}
+.ui-button--primary { background: var(--ui-color-primary); color: var(--ui-color-white); }
+.ui-button--primary:hover { background: var(--ui-color-primary-hover); border-color: var(--ui-color-primary-hover); }
+.ui-button--secondary { background: var(--ui-color-white); color: var(--ui-color-primary); }
+.ui-button--wide { width: 100%; }

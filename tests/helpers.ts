@@ -13,7 +13,7 @@ export const PIXEL_LIMIT = 0.002
 
 export type Recorder = Awaited<ReturnType<typeof openRecorder>>
 type Fixtures = {
-  open: (url: string, options?: Partial<Options>) => Promise<Recorder>
+  open: (url: string, options?: Partial<Options> & { config?: string }) => Promise<Recorder>
   viewer: Browser
 }
 
@@ -45,10 +45,14 @@ export function measure(text: string) {
   test.info().annotations.push({ type: 'measure', description: text })
 }
 
-export async function openRecorder(url: string, options: Partial<Options> = {}) {
+/** `config` is the text of the project's designmode.config.ts. */
+export async function openRecorder(url: string, { config, ...options }: Partial<Options> & { config?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dm-test-'))
   const project = join(dir, 'project')
   await mkdir(project)
+  // As in this repository: else Playwright's loader turns the config into CommonJS.
+  if (config) await writeFile(join(project, 'package.json'), '{ "type": "module" }\n')
+  if (config) await writeFile(join(project, 'designmode.config.ts'), config)
   const session = await Session.open({ url, cwd: project, profileDir: join(dir, 'profile'), ...options })
   const page = session.context.pages()[0]!
   const bar = page.locator('design-mode-bar')

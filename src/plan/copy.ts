@@ -92,17 +92,20 @@ export function copyOf(source: Element, id: string): Copy {
   const none = ['::before', '::after'].map((pseudo) => `[data-dm-id^="${id}-"]${pseudo}`).join()
   const rules = [`${none}{content:none!important}`]
   const element = copyElement(source, rules)!
-  return { element, css: rules.join('\n'), fonts: fontFaces([...doc.styleSheets], [...families].join()).join('\n') }
+  return { element, css: rules.join('\n'), fonts: fontFaces([...doc.styleSheets], [...families].join(), doc.baseURI, folder).join('\n') }
 }
 
-function fontFaces(sheets: { cssRules: CSSRuleList }[], families: string): string[] {
+/** Font files are named from the copy's own place: relative to the recording, otherwise in full. */
+function fontFaces(sheets: { cssRules: CSSRuleList }[], families: string, base: string, folder: string): string[] {
   return sheets.flatMap(({ cssRules }) =>
     [...cssRules].flatMap((rule) => {
       if (rule.constructor.name === 'CSSFontFaceRule') {
         const family = (rule as CSSFontFaceRule).style.getPropertyValue('font-family').replace(/^["']|["']$/g, '')
-        return families.includes(family) ? [rule.cssText] : []
+        const from = rule.parentStyleSheet?.href ?? base
+        const text = rule.cssText.replace(/url\("([^"]+)"\)/g, (_all, url) => `url("${new URL(url, from).href.replace(folder, '../../')}")`)
+        return families.includes(family) ? [text] : []
       }
-      return 'cssRules' in rule ? fontFaces([rule as CSSGroupingRule], families) : []
+      return 'cssRules' in rule ? fontFaces([rule as CSSGroupingRule], families, base, folder) : []
     }),
   )
 }

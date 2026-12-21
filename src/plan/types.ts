@@ -1,8 +1,13 @@
 import type { Rect } from '../capture/types.ts'
 
 type Place = 'before' | 'after' | 'into'
-/** A recorded element of any step, or markup that becomes a new component. */
-type Source = { from: { step: string; element: string } } | { html: string; component: string }
+/** What a component source became, so that replaying it needs no Storybook. */
+export type Rendered = { how: 'variant' | 'story' | 'placeholder'; import: string; html: string; css: string; fonts: string; block: boolean }
+/** A recorded element of any step, markup that becomes a new component, or a component of the design system. */
+type Source =
+  | { from: { step: string; element: string } }
+  | { html: string; component: string }
+  | { component: string; props: Record<string, unknown>; rendered?: Rendered }
 
 export type ElementOperation = { step: string; target: string; scope?: 'step' | 'flow' } & (
   | { op: 'setText'; text: string }
@@ -10,11 +15,13 @@ export type ElementOperation = { step: string; target: string; scope?: 'step' | 
   | { op: 'move'; position: Place; to: string }
   | ({ op: 'insert'; position: Place } & Source)
   | ({ op: 'replace' } & Source)
+  | { op: 'setProps'; props: Record<string, unknown>; rendered?: Rendered }
 )
 export type Operation =
   | ElementOperation
   | { op: 'removeStep'; step: string }
   | { op: 'moveStep'; step: string; position: 'before' | 'after'; to: string }
+  | { op: 'setToken'; token: string; value: string }
 
 export type ElementRef = {
   id: string
@@ -33,15 +40,25 @@ export type Applied = {
   source?: ElementRef
   /** ID of the element that was added. */
   added?: string
+  rendered?: Rendered
 }
+
+/** A design system component placed in a step, with all its props. */
+export type Placed = { id: string; component: string; props: Record<string, unknown> }
+
+export type Problem = { operation?: number; step?: string; element?: string; message: string }
+/** What `dm validate` finds. Elements from "html" are new components, which is no failure. */
+export type Report = { ok: boolean; problems: Problem[]; newComponents: { component: string; operation: number; steps: string[] }[] }
 
 export type Replay = {
   /**
    * All recorded steps, in the order of the plan. `html` is null for a step that looks as recorded.
    * `shows` and `gone` are the texts that only the plan and only the recording have.
    */
-  steps: { step: string; removed: boolean; html: string | null; shows: string[]; gone: string[] }[]
+  steps: { step: string; removed: boolean; html: string | null; shows: string[]; gone: string[]; placed: Placed[] }[]
   applied: Applied[]
+  /** Only when asked for, without the checks that need the catalog's components. */
+  report?: Omit<Report, 'ok'>
 }
 
 export type Annotation = {
@@ -81,4 +98,6 @@ export type PlanState = {
     /** How many operations changed the step. */
     version: number
   }[]
+  /** The last design system check, if there was one. */
+  check: Report | null
 }

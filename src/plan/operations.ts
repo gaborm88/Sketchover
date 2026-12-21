@@ -1,9 +1,12 @@
 // Runs in a blank page of a headless browser: replays the operations of a plan on copies of the recorded steps.
 import { selectorOf } from '../capture/selector.ts'
 import { copyOf, type Copy } from './copy.ts'
-import type { Applied, ElementOperation, ElementRef, Operation, Replay } from './types.ts'
+import type { Applied, ElementOperation, ElementRef, Operation, Placed, Rendered, Replay } from './types.ts'
+import { reportOn } from './validate.ts'
 
 type Step = { step: string; removed: boolean; changed: boolean; original: Document; plan: Document }
+/** Elements made from "html", which the design system check looks at. */
+export type FromHtml = { operation: number; id: string; component: string }
 
 const MAX_TEXT = 80
 
@@ -134,23 +137,71 @@ function place(el: Element, position: unknown, anchor: Element) {
   else throw new Error('"position" must be "before", "after" or "into"')
 }
 
-function fromHtml({ html, component }: { html: string; component: string }, id: string): Copy {
-  if (typeof html !== 'string' || typeof component !== 'string' || !component.trim())
-    throw new Error('it needs either "from" with a step and an element, or "html" with the name of the new "component"')
-  // Styles would change the rest of the page unseen. The browser itself leaves out everything that can run.
+/** Markup as one element, with nothing that can run. Styles would change the rest of the page unseen. */
+function parse(html: string) {
   const holder = document.implementation.createHTMLDocument().body
   holder.setHTML(html, { sanitizer: new Sanitizer({ removeElements: ['style', 'link', 'meta', 'base', 'template', 'noscript'] }) })
   const element = holder.firstElementChild
   if (!element || holder.childElementCount > 1 || textOf(holder) !== textOf(element)) throw new Error('"html" must be exactly one element')
-  for (const [i, el] of [element, ...element.querySelectorAll('*')].entries()) el.setAttribute('data-dm-id', `${id}-${i + 1}`)
+  return element
+}
+
+function fromHtml({ html, component }: { html: string; component: string }, id: string): Copy {
+  if (typeof html !== 'string' || typeof component !== 'string' || !component.trim())
+    throw new Error('it needs either "from" with a step and an element, "component" with its "props", or "html" with the name of the new "component"')
+  const element = parse(html)
+  for (const [i, el] of [element, ...element.querySelectorAll('*')].entries()) {
+    el.setAttribute('data-dm-id', `${id}-${i + 1}`)
+    el.removeAttribute('data-dm-props')
+  }
   element.setAttribute('data-dm-component', component.trim())
   return { element, css: '', fonts: '' }
+}
+
+/** The width a component gets at its place: that of the replaced element, or the room inside the parent. */
+async function widthAt(step: Step, op: ElementOperation, { width, height }: { width: number; height: number }) {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-same-origin')
+  frame.style.cssText = `width:${width}px;height:${height}px;border:0`
+  const base = `<base href="${new URL(urlOf(step.step), location.href).href}">`
+  frame.srcdoc = toHtml(step.plan).replace(/<head[^>]*>/, (head) => head + base)
+  const loaded = new Promise((resolve) => (frame.onload = resolve))
+  document.body.append(frame)
+  await loaded
+  try {
+    const target = byId(frame.contentDocument!, op.target)!
+    if (op.op !== 'insert') return target.getBoundingClientRect().width
+    const parent = op.position === 'into' ? target : target.parentElement!
+    const { paddingLeft, paddingRight } = frame.contentWindow!.getComputedStyle(parent)
+    return parent.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+  } finally {
+    frame.remove()
+  }
+}
+
+/** Asks for a variant, a story rendered with the props, or a placeholder. A block gets the width of its place. */
+async function render(step: Step, op: ElementOperation, component: string, props: Record<string, unknown>, sizes: Sizes): Promise<Rendered> {
+  const width = await widthAt(step, op, sizes[step.step]!)
+  const rendered = await window.dmRender(component, props, width)
+  if (!rendered.block) return rendered
+  const root = parse(rendered.html) as HTMLElement
+  root.style.setProperty('width', `${width}px`)
+  root.style.setProperty('max-width', 'none')
+  root.style.setProperty('flex', 'none')
+  return { ...rendered, html: root.outerHTML }
+}
+
+function fromRendered({ html, css, fonts }: Rendered, id: string, component: string, props: Record<string, unknown>): Copy {
+  const element = parse(html.replaceAll('"dm-variant-', `"${id}-`))
+  element.setAttribute('data-dm-component', component)
+  element.setAttribute('data-dm-props', JSON.stringify(props))
+  return { element, css: css.replaceAll('"dm-variant-', `"${id}-`), fonts }
 }
 
 const structure = (doc: Document) =>
   [...doc.querySelectorAll('[data-dm-id]')].map((el) => `${idOf(el)} in ${el.parentElement?.getAttribute('data-dm-id')}`).join()
 
-async function applyToElements(steps: Step[], op: ElementOperation, id: string, sizes: Sizes): Promise<Applied> {
+async function applyToElements(steps: Step[], op: ElementOperation, id: string, sizes: Sizes, fromHtmls: FromHtml[]): Promise<Applied> {
   const step = find(steps, op.step)
   if (![undefined, 'step', 'flow'].includes(op.scope)) throw new Error('"scope" must be "step" or "flow"')
   const missing = [op.target, ...(op.op === 'move' ? [op.to] : [])].find((ref) => typeof ref !== 'string' || !byId(step.plan, ref))
@@ -160,7 +211,17 @@ async function applyToElements(steps: Step[], op: ElementOperation, id: string, 
   if (op.op === 'move') applied.to = refTo(byId(step.plan, op.to)!, step)
 
   let added: Copy | null = null
-  if (op.op === 'insert' || op.op === 'replace') {
+  if (op.op === 'setProps') {
+    const placed = target.getAttribute('data-dm-props')
+    if (placed === null)
+      throw new Error(`<${target.localName}> "${op.target}" was recorded, not placed from a component; use "replace" with "component" and all its "props"`)
+    if (!op.props || typeof op.props !== 'object' || Array.isArray(op.props)) throw new Error('"props" must be an object')
+    const component = target.getAttribute('data-dm-component')!
+    const props = { ...JSON.parse(placed), ...op.props }
+    applied.rendered = op.rendered ?? (await render(step, op, component, props, sizes))
+    added = fromRendered(applied.rendered, id, component, props)
+    applied.added = idOf(added.element)
+  } else if (op.op === 'insert' || op.op === 'replace') {
     if ('from' in op) {
       const source = steps.find((other) => other.step === op.from?.step)
       const recorded = source && byId(source.original, op.from.element)
@@ -168,7 +229,14 @@ async function applyToElements(steps: Step[], op: ElementOperation, id: string, 
       const frame = await frameOf(source.step, sizes[source.step]!)
       added = copyOf(byId(frame.contentDocument!, op.from.element)!, id)
       applied.source = refTo(recorded, source)
-    } else added = fromHtml(op, id)
+    } else if ('html' in op || !('props' in op)) {
+      added = fromHtml(op as { html: string; component: string }, id)
+      fromHtmls.push({ operation: Number(id.slice(2)), id, component: op.component.trim() })
+    } else {
+      if (!op.props || typeof op.props !== 'object' || Array.isArray(op.props)) throw new Error('"props" must be an object')
+      applied.rendered = op.rendered ?? (await render(step, op, op.component, op.props, sizes))
+      added = fromRendered(applied.rendered, id, op.component, op.props)
+    }
     applied.added = idOf(added.element)
   }
 
@@ -209,8 +277,17 @@ function addStyle(parent: Element | ShadowRoot, css: string) {
   parent.append(style)
 }
 
-async function apply(steps: Step[], op: Operation, id: string, sizes: Sizes): Promise<Applied> {
+async function apply(steps: Step[], op: Operation, id: string, sizes: Sizes, fromHtmls: FromHtml[]): Promise<Applied> {
   switch (op.op) {
+    case 'setToken':
+      if (typeof op.token !== 'string' || !/^--[\w-]+$/.test(op.token) || typeof op.value !== 'string' || /[<>;{}!\\]/.test(op.value))
+        throw new Error('"token" must be the name of a token, such as --name, and "value" a token or a CSS value')
+      // Every step, so that a step moved back into the plan has it too.
+      for (const step of steps) {
+        addStyle(step.plan.head, `:root{${op.token}:${op.value}!important}`)
+        step.changed = true
+      }
+      return { steps: steps.map(({ step }) => step) }
     case 'removeStep':
       find(steps, op.step).removed = true
       if (steps.every((step) => step.removed)) throw new Error('a plan needs at least one step')
@@ -229,7 +306,8 @@ async function apply(steps: Step[], op: Operation, id: string, sizes: Sizes): Pr
     case 'move':
     case 'insert':
     case 'replace':
-      return applyToElements(steps, op, id, sizes)
+    case 'setProps':
+      return applyToElements(steps, op, id, sizes, fromHtmls)
     default:
       throw new Error('there is no such operation')
   }
@@ -237,8 +315,20 @@ async function apply(steps: Step[], op: Operation, id: string, sizes: Sizes): Pr
 
 type Sizes = Record<string, { width: number; height: number }>
 
-/** The recorded steps plus the operations, in order. Operations from number `known` on are new, and named in errors. */
-export async function replay(sizes: Sizes, names: string[], operations: Operation[], known: number): Promise<Replay | { error: string }> {
+/** Design system components in a step. */
+function placedIn(doc: Document): Placed[] {
+  return [doc, ...shadowRootsIn(doc)].flatMap((root) =>
+    [...root.querySelectorAll('[data-dm-props]')].map((el) => ({ id: idOf(el), component: el.getAttribute('data-dm-component')!, props: JSON.parse(el.getAttribute('data-dm-props')!) })),
+  )
+}
+
+/**
+ * The recorded steps plus the operations, in order. Operations from number `known` on are new, and named in errors.
+ * With the design system's tokens, it also checks the result.
+ */
+export async function replay(
+  sizes: Sizes, names: string[], operations: Operation[], known: number, tokens: Record<string, string> | null = null,
+): Promise<Replay | { error: string }> {
   const steps: Step[] = await Promise.all(
     names.map(async (step) => {
       const html = await textOfStep(step)
@@ -246,23 +336,34 @@ export async function replay(sizes: Sizes, names: string[], operations: Operatio
     }),
   )
   const applied: Applied[] = []
+  const fromHtmls: FromHtml[] = []
   for (const [i, op] of operations.entries()) {
     try {
-      applied.push(await apply(steps, op, `op${i + 1}`, sizes))
+      applied.push(await apply(steps, op, `op${i + 1}`, sizes, fromHtmls))
     } catch (error) {
       return { error: `Operation ${i + 1 - known} (${op?.op}): ${(error as Error).message}` }
     }
   }
+  // Elements made from "html" use the tokens, also in steps without the design system's stylesheet. The step's own values win.
+  if (tokens)
+    for (const { plan } of steps)
+      if ([plan, ...shadowRootsIn(plan)].some((root) => fromHtmls.some(({ id }) => root.querySelector(`[data-dm-id="${id}-1"]`))))
+        addStyle(plan.head, `:where(:root){${Object.entries(tokens).map(([name, value]) => `${name}:${value}`).join(';')}}`)
   return {
     steps: steps.map(({ step, removed, changed, original, plan }) => {
       const [before, after] = [textsIn(original), textsIn(plan)]
-      return { step, removed, html: changed ? toHtml(plan) : null, shows: [...after.difference(before)], gone: [...before.difference(after)] }
+      return {
+        step, removed, html: changed ? toHtml(plan) : null, shows: [...after.difference(before)], gone: [...before.difference(after)], placed: placedIn(plan),
+      }
     }),
     applied,
+    ...(tokens && { report: await reportOn(steps.filter(({ removed }) => !removed), fromHtmls, tokens) }),
   }
 }
 
 Object.assign(window, { dmReplay: replay })
 declare global {
   var dmReplay: typeof replay
+  /** Provided by the plan: resolves a component of the design system. */
+  var dmRender: (component: string, props: Record<string, unknown>, width: number) => Promise<Rendered>
 }

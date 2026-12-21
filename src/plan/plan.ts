@@ -4,9 +4,11 @@ import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
 import { bundle } from '../capture/capture.ts'
 import type { Interaction } from '../capture/types.ts'
+import { type Catalog, checkProps, checkToken, readCatalog, resolve, storyPage } from '../catalog/catalog.ts'
+import { type Config, dsOf, readConfig } from '../cli/config.ts'
 import { describeChange } from './changes.ts'
 import { planHtml, specMd } from './save.ts'
-import type { Annotation, ChatMessage, Operation, PlanState, Replay } from './types.ts'
+import type { Annotation, ChatMessage, Operation, PlanState, Problem, Replay, Report } from './types.ts'
 
 export type RecordedStep = {
   step: string
@@ -26,6 +28,11 @@ export class Plan {
   messages: ChatMessage[] = []
   operations: Operation[] = []
   result: Replay = { steps: [], applied: [] }
+  /** The last design system check. */
+  check: Report | null = null
+  private config: Config = {}
+  private cwd: string
+  private storybook: Promise<Page> | null = null
   private browser!: Browser
   private engine!: Page
   private viewer!: BrowserContext
@@ -34,6 +41,7 @@ export class Plan {
   constructor(cwd: string, flow: string, name: string) {
     this.name = name
     this.flow = flow
+    this.cwd = cwd
     this.flowDir = join(cwd, '.designmode', 'flows', flow)
     this.dir = join(cwd, '.designmode', 'plans', name)
   }
@@ -51,6 +59,15 @@ export class Plan {
       this.operations = saved.operations
     }
     if (existsSync(chat)) this.messages = await readJson(chat)
+    this.config = await readConfig(this.cwd)
+  }
+
+  /** The design system's catalog, as "dm catalog" left it. */
+  async catalog(command = 'A component source'): Promise<Catalog> {
+    dsOf(this.config, command)
+    const catalog = await readCatalog(this.cwd)
+    if (!catalog) throw new Error('There is no catalog of the design system yet. Run "dm catalog".')
+    return catalog
   }
 
   /** `base` is where the server has the files of this plan. */
@@ -60,6 +77,10 @@ export class Plan {
     this.browser = browser
     this.viewer = await browser.newContext({ javaScriptEnabled: false })
     this.engine = await browser.newPage()
+    // Rendering a story happens here, in "dm reply"; what it gives is kept in changes.json.
+    await this.engine.exposeFunction('dmRender', async (component: string, props: Record<string, unknown>, width: number) =>
+      resolve(await this.catalog(), component, props, width, () => (this.storybook ??= storyPage(browser))),
+    )
     await this.engine.goto(`${base}blank`)
     await this.engine.evaluate(script)
     await this.replay(this.operations, 0)
@@ -98,6 +119,20 @@ export class Plan {
   /** Applies all operations or none, and answers the user's messages up to `answered`. */
   async reply(text: string, operations: Operation[], answered: number) {
     const known = this.operations.length
+    if (!Array.isArray(operations)) throw new Error('The operations must be a list')
+    // What a component became is for the plan to find out.
+    operations = operations.map((op) => {
+      const { rendered, ...rest } = op as Operation & { rendered?: unknown }
+      return rest as Operation
+    })
+    for (const [i, op] of operations.entries()) {
+      if (op?.op !== 'setToken') continue
+      try {
+        checkToken(await this.catalog(), op.token, op.value)
+      } catch (error) {
+        throw new Error(`Operation ${i + 1} (setToken): ${(error as Error).message}`)
+      }
+    }
     const changed = operations.length ? await this.replay([...this.operations, ...operations], known) : []
     const applied = this.result.applied.slice(known)
     for (const message of this.messages) if (message.id <= answered) message.answered = true
@@ -110,15 +145,21 @@ export class Plan {
     }
   }
 
-  /** Returns the steps that look different now, with their new files written. */
-  private async replay(operations: Operation[], known: number) {
+  private async run(operations: Operation[], known: number, tokens: Record<string, string> | null = null) {
     const sizes = Object.fromEntries(this.steps.map(({ step, viewport }) => [step, viewport]))
     const names = this.steps.map(({ step }) => step)
     const result = await this.engine.evaluate(
-      ([sizes, names, operations, known]) => window.dmReplay(sizes, names, operations, known),
-      [sizes, names, operations, known] as const,
+      ([sizes, names, operations, known, tokens]) => window.dmReplay(sizes, names, operations, known, tokens),
+      [sizes, names, operations, known, tokens] as const,
     )
     if ('error' in result) throw new Error(result.error)
+    return result
+  }
+
+  /** Returns the steps that look different now, with their new files written. */
+  private async replay(operations: Operation[], known: number) {
+    const tokens = this.config.ds ? ((await readCatalog(this.cwd))?.tokens ?? null) : null
+    const result = await this.run(operations, known, tokens)
     const before = this.result
     const changed = result.steps.filter(({ step, html }) => html && html !== this.htmlOf(step)).map(({ step }) => step)
     this.result = result
@@ -133,8 +174,32 @@ export class Plan {
       this.result = before
       throw error
     }
-    this.operations = operations
+    this.operations = operations.map((op, i) => {
+      const { rendered } = result.applied[i]!
+      return rendered ? { ...op, rendered } : op
+    })
     return changed
+  }
+
+  /** Checks the plan against the design system. */
+  async validate(): Promise<Report> {
+    const catalog = await this.catalog('dm validate')
+    const { steps, report } = await this.run(this.operations, this.operations.length, catalog.tokens)
+    const problems: Problem[] = [...report!.problems]
+    const seen = new Set<string>()
+    for (const { step, placed } of steps)
+      for (const { id, component, props } of placed) {
+        try {
+          checkProps(catalog, component, props)
+        } catch (error) {
+          const message = (error as Error).message
+          const operation = Number(/^op(\d+)-/.exec(id)?.[1])
+          if (!seen.has(`${operation} ${message}`)) problems.push({ operation, step, element: id, message })
+          seen.add(`${operation} ${message}`)
+        }
+      }
+    this.check = { ok: !problems.length, problems, newComponents: report!.newComponents }
+    return this.check
   }
 
   /** Opens a step at its recorded size. */
@@ -160,7 +225,10 @@ export class Plan {
   }
 
   async save(notes: string) {
-    const files = { 'plan.html': await planHtml(this), 'spec.md': specMd(this, notes) }
+    // Without a design system, there is nothing to check against.
+    await this.validate().catch(() => (this.check = null))
+    const catalog = await this.catalog().catch(() => null)
+    const files = { 'plan.html': await planHtml(this), 'spec.md': specMd(this, notes, catalog) }
     for (const [name, text] of Object.entries(files)) await writeSafely(join(this.dir, name), text)
     return Object.keys(files).map((name) => join(this.dir, name))
   }
@@ -176,6 +244,7 @@ export class Plan {
         const version = this.result.applied.filter(({ steps }) => steps.includes(step)).length
         return { step, title, detail: reasonFor(interaction), viewport, removed, version }
       }),
+      check: this.check,
     }
   }
 }
