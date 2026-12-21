@@ -45,29 +45,29 @@ export function measure(text: string) {
   test.info().annotations.push({ type: 'measure', description: text })
 }
 
-/** `config` is the text of the project's designmode.config.ts. */
-export async function openRecorder(url: string, { config, ...options }: Partial<Options> & { config?: string } = {}) {
+/** `config` is the text of the project's sketchover.config.ts. `session` is the class that records, by default the one in src. */
+export async function openRecorder(url: string, { config, ...options }: Partial<Options> & { config?: string } = {}, session: typeof Session = Session) {
   const dir = await mkdtemp(join(tmpdir(), 'dm-test-'))
   const project = join(dir, 'project')
   await mkdir(project)
   // As in this repository: else Playwright's loader turns the config into CommonJS.
   if (config) await writeFile(join(project, 'package.json'), '{ "type": "module" }\n')
-  if (config) await writeFile(join(project, 'designmode.config.ts'), config)
-  const session = await Session.open({ url, cwd: project, profileDir: join(dir, 'profile'), ...options })
-  const page = session.context.pages()[0]!
+  if (config) await writeFile(join(project, 'sketchover.config.ts'), config)
+  const opened = await session.open({ url, cwd: project, profileDir: join(dir, 'profile'), ...options })
+  const page = opened.context.pages()[0]!
   const bar = page.locator('design-mode-bar')
   const button = (name: string) => bar.getByRole('button', { name, exact: true })
   const status = bar.getByRole('status')
   let steps = 0
   const recorder = {
-    session, page, bar, button, status, dir, project,
+    session: opened, page, bar, button, status, dir, project,
     get steps() {
       return steps
     },
     /** The folder being recorded into, before Stop gives it its name. */
     async recordingDir() {
-      const [name] = (await readdir(join(project, '.designmode'))).filter((entry) => entry.startsWith('recording-'))
-      return join(project, '.designmode', name!)
+      const [name] = (await readdir(join(project, '.sketchover'))).filter((entry) => entry.startsWith('recording-'))
+      return join(project, '.sketchover', name!)
     },
     async stepDir(step: number) {
       return join(await recorder.recordingDir(), 'steps', String(step).padStart(2, '0'))
@@ -89,7 +89,7 @@ export async function openRecorder(url: string, { config, ...options }: Partial<
       await bar.getByLabel('Flow name').fill(name)
       await button('Save flow').click()
       await expect(status).toHaveText(/^Saved flow/)
-      return join(project, '.designmode', 'flows', name)
+      return join(project, '.sketchover', 'flows', name)
     },
   }
   return recorder

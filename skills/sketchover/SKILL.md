@@ -1,27 +1,27 @@
 ---
-name: design-mode
-description: Redesign a recorded web flow together with the user, without touching code. Use when the user wants to plan a UI change, shorten or rearrange a flow, or continue a plan under .designmode/, and when they mention "dm plan" or design mode.
+name: sketchover
+description: Redesign a recorded web flow together with the user, without touching code. Use when the user wants to plan a UI change, shorten or rearrange a flow, or continue a plan under .sketchover/, and when they mention Sketchover.
 ---
 
-# Design mode
+# Sketchover
 
-You change a frozen copy of the user's app while they watch. They click elements and write in a chat panel, you answer with operations, and the result is a saved plan. You never edit source files, and you never edit files under `.designmode/` yourself.
+You change a frozen copy of the user's app while they watch. They click elements and write in a chat panel, you answer with operations, and the result is a saved plan. You never edit source files, and you never edit files under `.sketchover/` yourself.
 
-Flows are in `.designmode/flows/<flow>/`. If there is none, ask the user to record one with `dm open <url>`.
+Flows are in `.sketchover/flows/<flow>/`. If there is none, ask the user to record one with `npx sketchover open <url>`.
 
-If the project has a `designmode.config.ts` with a `ds` section, it has a design system. Run `dm catalog` before you start, and read `.designmode/catalog.json`. Each component there has its `import` path, its `props` with their types, allowed `values`, defaults and whether they are `required`, and its `variants`. `tokens` lists the design tokens with their values. If `dm catalog` says Storybook is unreachable, tell the user that placed components may show as placeholders.
+If the project has a `sketchover.config.ts` with a `ds` section, it has a design system. Run `npx sketchover catalog` before you start, and read `.sketchover/catalog.json`. Each component there has its `import` path, its `props` with their types, allowed `values`, defaults and whether they are `required`, and its `variants`. `tokens` lists the design tokens with their values. If `npx sketchover catalog` says Storybook is unreachable, tell the user that placed components may show as placeholders.
 
 ## The loop
 
-1. Start `dm plan <flow> --name <plan>` **in the background** and wait until it prints that the plan is open. It runs until the plan ends. The same name continues an earlier plan. If it says a plan is already open, use that one.
+1. Start `npx sketchover plan <flow> --name <plan>` **in the background** and wait until it prints that the plan is open. It runs until the plan ends. The same name continues an earlier plan. If it says a plan is already open, use that one.
 2. Read the flow before you propose anything: `flow.json` for the order of the steps, then `screenshot.png` and `dom.html` of each step in `steps/<NN>/`.
-3. Run `dm reply "<text>"` to say what you understood and what you suggest. Then wait for an answer.
-4. Run `dm poll --timeout 90`. It prints the messages once the user sends something. With `{"messages":[]}` nothing has come yet, so poll again. With `"ended":true` the plan is closed, so stop.
-5. Write the operations to a file outside the source tree and run `dm reply "<text>" --ops <file>`.
+3. Run `npx sketchover reply "<text>"` to say what you understood and what you suggest. Then wait for an answer.
+4. Run `npx sketchover poll --timeout 90`. It prints the messages once the user sends something. With `{"messages":[]}` nothing has come yet, so poll again. With `"ended":true` the plan is closed, so stop.
+5. Write the operations to a file outside the source tree and run `npx sketchover reply "<text>" --ops <file>`.
 6. Look at every screenshot that the reply lists. If something looks broken or unlike the app, fix it with more operations before you poll again.
 7. Go back to step 4 until the user is happy. Then save.
 
-Questions belong in `dm reply`, because the user is looking at the panel. A message comes again on every poll until you reply, so reply once to everything you received. It may have been written before your last change was on screen, so compare it with the current screenshot.
+Questions belong in `npx sketchover reply`, because the user is looking at the panel. A message comes again on every poll until you reply, so reply once to everything you received. It may have been written before your last change was on screen, so compare it with the current screenshot.
 
 ## What a message contains
 
@@ -68,8 +68,8 @@ When you merge two steps, copy the parts over, remove the buttons and links that
 
 ## Saving
 
-If there is a design system, run `dm validate` first. It prints a report as JSON and shows it to the user. Fix every problem with more operations until it passes. New components made with `html` are listed in it but are not problems.
+If there is a design system, run `npx sketchover validate` first. It prints a report as JSON and shows it to the user. Fix every problem with more operations until it passes. New components made with `html` are listed in it but are not problems.
 
-Write your notes to a Markdown file outside the source tree, with a `## Goal` and an `## Open questions` section. Then run `dm save --notes <file>`. Pass the notes every time, because each save writes the files again.
+Write your notes to a Markdown file outside the source tree, with a `## Goal` and an `## Open questions` section. Then run `npx sketchover save --notes <file>`. Pass the notes every time, because each save writes the files again.
 
-It writes `plan.html` for people and `spec.md` for a coding agent to `.designmode/plans/<plan>/`. Tell the user where they are. Run `dm end` when the user is done. Do not start on the code unless the user asks.
+It writes `plan.html` for people and `spec.md` for a coding agent to `.sketchover/plans/<plan>/`. Tell the user where they are. Run `npx sketchover end` when the user is done. Do not start on the code unless the user asks.

@@ -1,4 +1,5 @@
 node_modules/
-.designmode/
+.sketchover/
 test-results/
 storybook-static/
+dist/

@@ -42,13 +42,13 @@ export class Plan {
     this.name = name
     this.flow = flow
     this.cwd = cwd
-    this.flowDir = join(cwd, '.designmode', 'flows', flow)
-    this.dir = join(cwd, '.designmode', 'plans', name)
+    this.flowDir = join(cwd, '.sketchover', 'flows', flow)
+    this.dir = join(cwd, '.sketchover', 'plans', name)
   }
 
   /** Reads the files. Needs no browser, so mistakes in the command show at once. */
   async load() {
-    if (!existsSync(join(this.flowDir, 'flow.json'))) throw new Error(`There is no flow "${this.flow}" in .designmode/flows`)
+    if (!existsSync(join(this.flowDir, 'flow.json'))) throw new Error(`There is no flow "${this.flow}" in .sketchover/flows`)
     const flow = await readJson(join(this.flowDir, 'flow.json'))
     this.steps = await Promise.all(flow.steps.map(({ step }: RecordedStep) => readJson(join(this.flowDir, 'steps', step, 'step.json'))))
     const changes = join(this.dir, 'changes.json')
@@ -62,11 +62,11 @@ export class Plan {
     this.config = await readConfig(this.cwd)
   }
 
-  /** The design system's catalog, as "dm catalog" left it. */
+  /** The design system's catalog, as "sketchover catalog" left it. */
   async catalog(command = 'A component source'): Promise<Catalog> {
     dsOf(this.config, command)
     const catalog = await readCatalog(this.cwd)
-    if (!catalog) throw new Error('There is no catalog of the design system yet. Run "dm catalog".')
+    if (!catalog) throw new Error('There is no catalog of the design system yet. Run "sketchover catalog".')
     return catalog
   }
 
@@ -77,7 +77,7 @@ export class Plan {
     this.browser = browser
     this.viewer = await browser.newContext({ javaScriptEnabled: false })
     this.engine = await browser.newPage()
-    // Rendering a story happens here, in "dm reply"; what it gives is kept in changes.json.
+    // Rendering a story happens here, in "sketchover reply"; what it gives is kept in changes.json.
     await this.engine.exposeFunction('dmRender', async (component: string, props: Record<string, unknown>, width: number) =>
       resolve(await this.catalog(), component, props, width, () => (this.storybook ??= storyPage(browser))),
     )
@@ -183,7 +183,7 @@ export class Plan {
 
   /** Checks the plan against the design system. */
   async validate(): Promise<Report> {
-    const catalog = await this.catalog('dm validate')
+    const catalog = await this.catalog('sketchover validate')
     const { steps, report } = await this.run(this.operations, this.operations.length, catalog.tokens)
     const problems: Problem[] = [...report!.problems]
     const seen = new Set<string>()

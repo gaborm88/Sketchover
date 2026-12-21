@@ -7,6 +7,7 @@ import { expect, type Page, type Request } from '@playwright/test'
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import type { Operation } from '../src/plan/types.ts'
+import type { Session } from '../src/cli/session.ts'
 import { DEV_URL, type Look, openRecorder, test as base } from './helpers.ts'
 
 const MAIN = join(import.meta.dirname, '../src/cli/main.ts')
@@ -15,8 +16,8 @@ export const FULL_SIZE = { width: 1840, height: 1200 }
 export const STEPS = ['01', '02', '03', '04', '05', '06', '07', '08', '09']
 
 /** Records a flow through all pages of the example app, with typed values masked. The cart is loaded twice. */
-export async function recordCheckout() {
-  const recorder = await openRecorder(`${DEV_URL}/`, { headless: true })
+export async function recordCheckout(session?: typeof Session) {
+  const recorder = await openRecorder(`${DEV_URL}/`, { headless: true }, session)
   const { page, button } = recorder
   await recorder.record()
   await page.getByRole('button', { name: 'Options' }).click()
@@ -75,9 +76,9 @@ export const test = base.extend<{ plan: OpenPlan }, { recorded: string }>({
   },
 })
 
-/** Runs a `dm` command as a process of its own. */
-export function run(cwd: string, args: string[]) {
-  const child = spawn(process.execPath, [MAIN, ...args], { cwd, env: { ...process.env, DM_HEADLESS: '1' } })
+/** Runs a `sketchover` command as a process of its own, by default from src. */
+export function run(cwd: string, args: string[], { bin = MAIN, env = {} }: { bin?: string; env?: NodeJS.ProcessEnv } = {}) {
+  const child = spawn(process.execPath, [bin, ...args], { cwd, env: { ...process.env, DM_HEADLESS: '1', ...env } })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (data) => (stdout += data))
@@ -86,7 +87,7 @@ export function run(cwd: string, args: string[]) {
   return { child, done, output: () => stdout }
 }
 
-export async function openPlan(project: string, page: Page) {
+export async function openPlan(project: string, page: Page, bin = MAIN) {
   const foreign: Request[] = []
   let opened: ChildProcess | null = null
   page.on('request', (request) => {
@@ -95,31 +96,31 @@ export async function openPlan(project: string, page: Page) {
   const plan = {
     project, page, foreign,
     base: '',
-    flowDir: join(project, '.designmode/flows/checkout'),
-    planDir: join(project, '.designmode/plans/redesign'),
+    flowDir: join(project, '.sketchover/flows/checkout'),
+    planDir: join(project, '.sketchover/plans/redesign'),
     async start(name = 'redesign') {
-      const { child, done, output } = run(project, ['plan', 'checkout', '--name', name])
+      const { child, done, output } = run(project, ['plan', 'checkout', '--name', name], { bin })
       opened = child
       await Promise.race([
         expect.poll(output, { timeout: 30_000 }).toContain('is open'),
-        done.then(({ stderr }) => Promise.reject(new Error(`dm plan ended: ${stderr}`))),
+        done.then(({ stderr }) => Promise.reject(new Error(`sketchover plan ended: ${stderr}`))),
       ])
-      const { port, token } = JSON.parse(await readFile(join(project, '.designmode/session.json'), 'utf8'))
+      const { port, token } = JSON.parse(await readFile(join(project, '.sketchover/session.json'), 'utf8'))
       plan.base = `http://127.0.0.1:${port}/${token}/`
       await page.goto(plan.base)
       await expect(page.locator('.strip button')).toHaveCount(STEPS.length)
     },
-    /** Ends `dm plan` the way a crash does. */
+    /** Ends `sketchover plan` the way a crash does. */
     async stop() {
       if (!opened || opened.exitCode !== null || opened.signalCode) return
       opened.kill('SIGKILL')
       await once(opened, 'close')
     },
-    dm: (...args: string[]) => run(project, args).done,
+    dm: (...args: string[]) => run(project, args, { bin }).done,
     async reply(text: string, operations: Operation[]) {
       const file = join(project, 'ops.json')
       await writeFile(file, JSON.stringify(operations))
-      return run(project, ['reply', text, '--ops', file]).done
+      return run(project, ['reply', text, '--ops', file], { bin }).done
     },
     /** Applies operations that must succeed. */
     async apply(...operations: Operation[]) {
@@ -201,4 +202,36 @@ export async function pictureOf(page: Page, id: string, at: { x: number; y: numb
   const image = PNG.sync.read(await page.screenshot({ animations: 'disabled', clip }))
   await page.close()
   return { image, text, box, height, minHeight }
+}
+
+/** Annotates an element and an area of step 05, and sends a message about them. */
+export async function sendAnnotations({ page, show }: OpenPlan, text: string) {
+  await show('05', 'plan')
+  const frame = page.frameLocator('iframe[title=Plan]')
+  const option = (await frame.getByText('Express delivery').boundingBox())!
+  await page.mouse.click(option.x + 5, option.y + 5)
+  const map = (await frame.locator('canvas').boundingBox())!
+  await page.mouse.move(map.x + 10, map.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(map.x + 110, map.y + 60, { steps: 4 })
+  await page.mouse.up()
+  await expect(page.locator('.pending button')).toHaveCount(2)
+  await page.getByLabel('Message').fill(text)
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.locator('.chat')).toContainText(text)
+}
+
+export async function redesign(plan: OpenPlan) {
+  await sendAnnotations(plan, 'Put the details here')
+  await plan.dm('poll')
+  return plan.apply(
+    { op: 'remove', step: '05', target: await plan.idOf('05', 'canvas') },
+    { op: 'insert', step: '05', target: await plan.idOf('05', 'fieldset'), position: 'after', from: { step: '07', element: await plan.idOf('07', 'form') } },
+    { op: 'insert', step: '05', target: await plan.idOf('05', 'h1'), position: 'before', component: 'ProgressBar', html: '<p>Step 2 of 3</p>' },
+    { op: 'insert', step: '08', target: await plan.idOf('08', 'h1'), position: 'before', component: 'ProgressBar', html: '<p>Step 2 of 3</p>' },
+    { op: 'insert', step: '08', target: await plan.idOf('08', 'h1'), position: 'after', from: { step: '01', element: await plan.idOf('01', '.item') } },
+    { op: 'setText', step: '01', target: await plan.idOf('01', 'main > a'), text: 'Continue', scope: 'flow' },
+    { op: 'removeStep', step: '06' },
+    { op: 'moveStep', step: '09', position: 'before', to: '02' },
+  )
 }

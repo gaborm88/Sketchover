@@ -30,7 +30,7 @@ export type Catalog = { key: string; package: string; storybook: string | null; 
 type Copied = { html: string; css: string; fonts: string; block: boolean }
 type FromStorybook = Record<string, { props: Record<string, Partial<Prop>>; variants: Variant[] }>
 
-export const catalogFile = (cwd: string) => join(cwd, '.designmode', 'catalog.json')
+export const catalogFile = (cwd: string) => join(cwd, '.sketchover', 'catalog.json')
 
 export async function readCatalog(cwd: string): Promise<Catalog | null> {
   const file = catalogFile(cwd)
@@ -172,7 +172,7 @@ export async function renderStory(page: Page, url: string, story: string, props:
 /** A variant for each outermost element of a catalog component in the recorded flows. */
 async function fromRecordings(cwd: string, names: string[], browser: Browser) {
   const found: Record<string, Variant[]> = {}
-  const flows = join(cwd, '.designmode', 'flows')
+  const flows = join(cwd, '.sketchover', 'flows')
   const page = await browser.newPage()
   await page.addInitScript(await bundle(join(import.meta.dirname, 'page.ts')))
   // Over http, so that a step may read its stylesheet. Nothing else is requested.
@@ -252,9 +252,9 @@ function fromCache(cached: Catalog): FromStorybook {
   )
 }
 
-/** Writes .designmode/catalog.json. Storybook is opened only when the package or its stories changed. */
+/** Writes .sketchover/catalog.json. Storybook is opened only when the package or its stories changed. */
 export async function buildCatalog(cwd: string, config: Config, rebuild: boolean, launch: () => Promise<Browser>) {
-  const ds = dsOf(config, 'dm catalog')
+  const ds = dsOf(config, 'sketchover catalog')
   const dir = join(cwd, ds.package)
   const tokens = Object.fromEntries(
     [...(await readFile(join(dir, ds.tokens), 'utf8')).matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)].map(([, name, value]) => [name!, value!.trim()]),
@@ -269,7 +269,7 @@ export async function buildCatalog(cwd: string, config: Config, rebuild: boolean
   try {
     let storybook: string
     let stories: FromStorybook = {}
-    if (!url) storybook = 'storybook.url is not set in designmode.config.ts: built without Storybook'
+    if (!url) storybook = 'storybook.url is not set in sketchover.config.ts: built without Storybook'
     else if (index === null) {
       if (cached) stories = fromCache(cached)
       const kept = Object.values(stories).flatMap(({ variants }) => variants).length

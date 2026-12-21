@@ -174,7 +174,7 @@ test('C6 nothing is recorded before the warning is accepted', async ({ open }) =
   await expect(button('Record')).toBeEnabled()
   await expect(button('Snap')).toBeDisabled()
   expect(await readdir(project)).toEqual(['.gitignore'])
-  expect(await readFile(join(project, '.gitignore'), 'utf8')).toBe('.designmode/\n')
+  expect(await readFile(join(project, '.gitignore'), 'utf8')).toBe('.sketchover/\n')
 
   await recorder.record()
   await recorder.save('first')

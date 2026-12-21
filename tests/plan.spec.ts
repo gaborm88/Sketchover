@@ -10,7 +10,7 @@ import { expect } from '@playwright/test'
 import { PNG } from 'pngjs'
 import type { Operation } from '../src/plan/types.ts'
 import { fidelity, measure, percent, PIXEL_LIMIT } from './helpers.ts'
-import { compare, type OpenPlan, pictureOf, run, STEPS, test } from './plan-helpers.ts'
+import { compare, pictureOf, redesign, run, sendAnnotations, STEPS, test } from './plan-helpers.ts'
 
 const worst = (ratios: number[]) => percent(Math.max(...ratios))
 
@@ -76,23 +76,6 @@ test('C10 links and forms in the frame do nothing', async ({ plan }) => {
   expect(page.context().pages()).toHaveLength(1)
 })
 
-/** Annotates an element and an area of step 05, and sends a message about them. */
-async function sendAnnotations({ page, show }: OpenPlan, text: string) {
-  await show('05', 'plan')
-  const frame = page.frameLocator('iframe[title=Plan]')
-  const option = (await frame.getByText('Express delivery').boundingBox())!
-  await page.mouse.click(option.x + 5, option.y + 5)
-  const map = (await frame.locator('canvas').boundingBox())!
-  await page.mouse.move(map.x + 10, map.y + 10)
-  await page.mouse.down()
-  await page.mouse.move(map.x + 110, map.y + 60, { steps: 4 })
-  await page.mouse.up()
-  await expect(page.locator('.pending button')).toHaveCount(2)
-  await page.getByLabel('Message').fill(text)
-  await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.locator('.chat')).toContainText(text)
-}
-
 test('C11 a message reaches the agent and the reply reaches the panel', async ({ plan }) => {
   const { page, project } = plan
   const agent = page.locator('.agent')
@@ -135,7 +118,7 @@ test('C11 a message reaches the agent and the reply reaches the panel', async ({
   expect((await plan.dm('poll', '--timeout', '1')).stdout.trim()).toBe('{"messages":[]}')
 
   expect((await plan.dm('end')).code).toBe(0)
-  await expect.poll(() => existsSync(join(project, '.designmode/session.json'))).toBe(false)
+  await expect.poll(() => existsSync(join(project, '.sketchover/session.json'))).toBe(false)
   expect((await plan.dm('poll')).stderr).toContain('No plan is open')
   measure('element and area delivered, killed polls lose nothing')
 })
@@ -288,21 +271,6 @@ test('C14 flow scope finds the element on every step that has it', async ({ plan
   measure('found on steps 01, 02, 03 and 09 over 2 page loads, not the same text elsewhere on step 05')
 })
 
-async function redesign(plan: OpenPlan) {
-  await sendAnnotations(plan, 'Put the details here')
-  await plan.dm('poll')
-  return plan.apply(
-    { op: 'remove', step: '05', target: await plan.idOf('05', 'canvas') },
-    { op: 'insert', step: '05', target: await plan.idOf('05', 'fieldset'), position: 'after', from: { step: '07', element: await plan.idOf('07', 'form') } },
-    { op: 'insert', step: '05', target: await plan.idOf('05', 'h1'), position: 'before', component: 'ProgressBar', html: '<p>Step 2 of 3</p>' },
-    { op: 'insert', step: '08', target: await plan.idOf('08', 'h1'), position: 'before', component: 'ProgressBar', html: '<p>Step 2 of 3</p>' },
-    { op: 'insert', step: '08', target: await plan.idOf('08', 'h1'), position: 'after', from: { step: '01', element: await plan.idOf('01', '.item') } },
-    { op: 'setText', step: '01', target: await plan.idOf('01', 'main > a'), text: 'Continue', scope: 'flow' },
-    { op: 'removeStep', step: '06' },
-    { op: 'moveStep', step: '09', position: 'before', to: '02' },
-  )
-}
-
 test('C15 the saved plan looks like the plan page and can be replayed', async ({ plan, viewer }) => {
   await redesign(plan)
   const notes = join(plan.project, 'notes.md')
@@ -354,10 +322,10 @@ test('C15 the saved plan looks like the plan page and can be replayed', async ({
   // The same operations in a new plan give the same steps.
   const order = await plan.page.locator('.strip button').allInnerTexts()
   expect((await plan.dm('end')).code).toBe(0)
-  const copy = join(plan.project, '.designmode/plans/replayed')
+  const copy = join(plan.project, '.sketchover/plans/replayed')
   await mkdir(copy)
   await cp(join(plan.planDir, 'changes.json'), join(copy, 'changes.json'))
-  await expect.poll(() => existsSync(join(plan.project, '.designmode/session.json'))).toBe(false)
+  await expect.poll(() => existsSync(join(plan.project, '.sketchover/session.json'))).toBe(false)
   await plan.start('replayed')
   expect(await plan.page.locator('.strip button').allInnerTexts()).toEqual(order)
   expect(await readdir(join(copy, 'steps'))).toEqual(['01', '02', '03', '05', '08', '09'])
@@ -403,7 +371,7 @@ test('C16 the server refuses everything else', async ({ plan }) => {
   await expect(plan.page.locator('.message')).toHaveCount(0)
   const address = Object.values(networkInterfaces()).flat().find((one) => one?.family === 'IPv4' && !one.internal)?.address
   if (address) await expect(ask(dom, {}, 'GET', address)).rejects.toThrow('ECONNREFUSED')
-  const file = join(plan.project, '.designmode/session.json')
+  const file = join(plan.project, '.sketchover/session.json')
   expect((await stat(file)).mode & 0o777).toBe(0o600)
   const second = await plan.dm('plan', 'checkout', '--name', 'other')
   expect(second).toMatchObject({ code: 1, stderr: expect.stringContaining('already open') })
@@ -481,7 +449,7 @@ test('C18 a killed plan continues where it stopped', async ({ plan }) => {
 
   await plan.stop()
   await expect(plan.page.locator('.agent')).toContainText('closed')
-  expect(existsSync(join(plan.project, '.designmode/session.json'))).toBe(true)
+  expect(existsSync(join(plan.project, '.sketchover/session.json'))).toBe(true)
   await plan.start()
   expect(await plan.page.locator('.chat').innerText()).toBe(chat)
   const after = await plan.look('05', 'plan')

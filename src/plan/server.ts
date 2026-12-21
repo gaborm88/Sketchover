@@ -12,7 +12,7 @@ import type { PlanState } from './types.ts'
 const STEP_POLICY = "default-src 'none'; img-src 'self' data:; media-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'"
 const PAGE_POLICY = "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
 
-export const sessionFile = (cwd: string) => join(cwd, '.designmode', 'session.json')
+export const sessionFile = (cwd: string) => join(cwd, '.sketchover', 'session.json')
 
 /** Reads where the open session of the project is. Null when there is none, or only the file of a crashed one. */
 export async function openSession(cwd: string) {
@@ -47,7 +47,7 @@ export class PlanServer {
   }
 
   async start() {
-    if (await openSession(this.cwd)) throw new Error('A plan is already open in this project. End it with "dm end".')
+    if (await openSession(this.cwd)) throw new Error('A plan is already open in this project. End it with "sketchover end".')
     this.script = await bundle(join(import.meta.dirname, 'page.ts'))
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve))
     const { port } = this.server.address() as AddressInfo

@@ -1,21 +1,26 @@
 {
-  "name": "design-mode",
-  "version": "0.0.0",
-  "private": true,
+  "name": "sketchover",
+  "version": "0.1.0",
   "license": "MIT",
   "type": "module",
   "workspaces": [
     "examples/ui"
   ],
   "bin": {
-    "dm": "src/cli/main.ts"
+    "sketchover": "dist/cli/main.js"
   },
+  "files": [
+    "dist",
+    "PRIVACY.md"
+  ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dm": "node src/cli/main.ts",
-    "example": "vite examples/checkout",
+    "sketchover": "node src/cli/main.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R src/. dist/",
+    "prepare": "npm run build",
+    "example": "vite examples/checkout --port 5183",
     "typecheck": "tsc --noEmit",
     "verify": "node tests/verify.ts"
   },

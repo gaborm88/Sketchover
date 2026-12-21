@@ -58,8 +58,8 @@ export async function designProject(recorded: string, storybook: Storybook | nul
   await cp(recorded, dir, { recursive: true })
   await cp(join(ROOT, 'examples/ui'), join(dir, 'ui'), { recursive: true, filter: (file) => !/node_modules|storybook-static/.test(file) })
   await symlink(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
-  await writeFile(join(dir, 'designmode.config.ts'), configText(storybook?.url ?? null))
-  await writeFile(join(dir, '.gitignore'), 'node_modules\n.designmode\n')
+  await writeFile(join(dir, 'sketchover.config.ts'), configText(storybook?.url ?? null))
+  await writeFile(join(dir, '.gitignore'), 'node_modules\n.sketchover\n')
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: dir, stdio: 'ignore' })
   git('init', '-q')
   git('add', '.')
@@ -67,9 +67,9 @@ export async function designProject(recorded: string, storybook: Storybook | nul
   return { dir, git, remove: () => rm(dir, { recursive: true, force: true }) }
 }
 
-export const readCatalogOf = async (dir: string): Promise<Catalog> => JSON.parse(await readFile(join(dir, '.designmode/catalog.json'), 'utf8'))
+export const readCatalogOf = async (dir: string): Promise<Catalog> => JSON.parse(await readFile(join(dir, '.sketchover/catalog.json'), 'utf8'))
 
-/** Runs `dm catalog` and returns what it printed. */
+/** Runs `sketchover catalog` and returns what it printed. */
 export async function catalog(dir: string, ...args: string[]) {
   const { code, stdout, stderr } = await run(dir, ['catalog', ...args]).done
   expect(stderr).toBe('')

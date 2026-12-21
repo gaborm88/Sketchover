@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { transform } from 'esbuild'
 
 export type Config = {
   app?: { url: string }
@@ -9,12 +10,14 @@ export type Config = {
   capture?: { maskInputs?: boolean; viewport?: { width: number; height: number } }
 }
 
-export const CONFIG_FILE = 'designmode.config.ts'
+export const CONFIG_FILE = 'sketchover.config.ts'
 
-/** The project's config. Node runs it as TypeScript. Empty when the project has none. */
+/** The project's config, turned into ESM so that it loads whatever the project's module type. Empty when the project has none. */
 export async function readConfig(cwd: string): Promise<Config> {
   const file = join(cwd, CONFIG_FILE)
-  return existsSync(file) ? (await import(pathToFileURL(file).href)).default : {}
+  if (!existsSync(file)) return {}
+  const { code } = await transform(await readFile(file, 'utf8'), { loader: 'ts', format: 'esm', sourcefile: file })
+  return (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)).default
 }
 
 /** The design system settings, or an error that names the missing ones. */

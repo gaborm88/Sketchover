@@ -9,7 +9,7 @@ import { readConfig } from './config.ts'
 
 export type Options = {
   url: string
-  /** The project whose `.designmode/` receives the flows. */
+  /** The project whose `.sketchover/` receives the flows. */
   cwd: string
   /** Wins over the config. */
   maskInputs?: boolean
@@ -47,7 +47,7 @@ export class Session {
     session.viewport = capture?.viewport ?? VIEWPORT
     await ignoreCaptures(options.cwd)
     // Outside the project, because it holds login cookies.
-    const profileDir = options.profileDir ?? join(homedir(), '.design-mode', 'profile')
+    const profileDir = options.profileDir ?? join(homedir(), '.sketchover', 'profile')
     const [context, script] = await Promise.all([
       chromium.launchPersistentContext(profileDir, { headless: options.headless ?? false, viewport: session.viewport }),
       bundle(join(import.meta.dirname, '../panel/inject.ts')),
@@ -104,7 +104,7 @@ export class Session {
 
   private start(page: Page) {
     const id = new Date().toISOString().replace(/\W/g, '')
-    this.recording = { dir: join(this.options.cwd, '.designmode', `recording-${id}`), steps: [] }
+    this.recording = { dir: join(this.options.cwd, '.sketchover', `recording-${id}`), steps: [] }
     this.state = { mode: 'recording', status: 'Saving the starting state…', failed: false }
     this.addStep(page, { kind: 'start', element: null })
     void this.show({})
@@ -170,7 +170,7 @@ export class Session {
       this.recording = null
       return null
     }
-    const flows = join(this.options.cwd, '.designmode', 'flows')
+    const flows = join(this.options.cwd, '.sketchover', 'flows')
     const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'untitled'
     let flow = slug
     for (let n = 2; existsSync(join(flows, flow)); n++) flow = `${slug}-${n}`
@@ -200,6 +200,6 @@ export class Session {
 async function ignoreCaptures(cwd: string) {
   const file = join(cwd, '.gitignore')
   const text = existsSync(file) ? await readFile(file, 'utf8') : ''
-  if (/^\/?\.designmode\/?\s*$/m.test(text)) return
-  await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}.designmode/\n`)
+  if (/^\/?\.sketchover\/?\s*$/m.test(text)) return
+  await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}.sketchover/\n`)
 }

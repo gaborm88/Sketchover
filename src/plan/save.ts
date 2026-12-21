@@ -119,7 +119,7 @@ const HOW = {
 
 /** The design system check, or why there was none. */
 function checkMd(report: Report | null, plain: (text: string) => string) {
-  if (!report) return 'Not checked: the project has no design system in designmode.config.ts, or no catalog from "dm catalog".\n'
+  if (!report) return 'Not checked: the project has no design system in sketchover.config.ts, or no catalog from "sketchover catalog".\n'
   const at = ({ operation, step, element }: Report['problems'][number]) =>
     [operation && `operation ${operation}`, step && `step ${step}`, element].filter(Boolean).join(', ')
   return [

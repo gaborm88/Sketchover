@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { Plan } from '../plan/plan.ts'
 import { openSession, PlanServer } from '../plan/server.ts'
 
-/** Runs until the window is closed or `dm end`. */
+/** Runs until the window is closed or `sketchover end`. */
 export async function openPlan(cwd: string, flow: string, name: string) {
   for (const folder of [flow, name]) if (!/^[\p{L}\p{N}_-][\p{L}\p{N}._-]*$/u.test(folder)) throw new Error(`"${folder}" is not a name of a flow or plan`)
   const plan = new Plan(cwd, flow, name)
@@ -15,7 +15,7 @@ export async function openPlan(cwd: string, flow: string, name: string) {
   const page = await browser.newPage({ viewport: null })
   await page.goto(server.base)
   const stopped = new Promise((resolve) => ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => process.once(signal, resolve)))
-  console.log(`The plan "${name}" is open. Run "dm poll" to wait for messages. Close the window or run "dm end" to finish.`)
+  console.log(`The plan "${name}" is open. Run "sketchover poll" to wait for messages. Close the window or run "sketchover end" to finish.`)
   await Promise.race([server.ended, stopped, new Promise((resolve) => page.once('close', resolve))])
   await server.close()
   await browser.close()
@@ -24,7 +24,7 @@ export async function openPlan(cwd: string, flow: string, name: string) {
 /** Asks the open session. */
 export async function ask(cwd: string, path: string, body?: unknown) {
   const base = await openSession(cwd)
-  if (!base) throw new Error('No plan is open in this project. Open one with "dm plan <flow>".')
+  if (!base) throw new Error('No plan is open in this project. Open one with "sketchover plan <flow>".')
   const response = await fetch(base + path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
   const result = await response.json()
   if (!response.ok) throw new Error(result.error)

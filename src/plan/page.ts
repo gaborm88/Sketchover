@@ -385,5 +385,5 @@ events.onmessage = ({ data }) => {
 events.onerror = () => {
   submit.disabled = true
   agent.className = 'agent'
-  agent.textContent = 'The plan is closed. Open it again with "dm plan".'
+  agent.textContent = 'The plan is closed. Open it again with "sketchover plan".'
 }

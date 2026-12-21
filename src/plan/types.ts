@@ -47,7 +47,7 @@ export type Applied = {
 export type Placed = { id: string; component: string; props: Record<string, unknown> }
 
 export type Problem = { operation?: number; step?: string; element?: string; message: string }
-/** What `dm validate` finds. Elements from "html" are new components, which is no failure. */
+/** What `sketchover validate` finds. Elements from "html" are new components, which is no failure. */
 export type Report = { ok: boolean; problems: Problem[]; newComponents: { component: string; operation: number; steps: string[] }[] }
 
 export type Replay = {

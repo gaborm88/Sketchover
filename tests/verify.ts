@@ -7,6 +7,7 @@ const CHECKS = {
   C1: 'Types', C2: 'Fidelity', C3: 'Negative control', C4: 'Interactions', C5: 'Bar', C6: 'Warning', C7: 'Masking', C8: 'Settling', C9: 'Google',
   C10: 'Plan view', C11: 'Loop', C12: 'Operations', C13: 'Copies', C14: 'Flow scope', C15: 'Save', C16: 'Server', C17: 'Untrusted content', C18: 'Resume',
   C19: 'Config', C20: 'Catalog', C21: 'Cache', C22: 'Placing components', C23: 'Props and tokens', C24: 'Validation', C25: 'Spec', C26: 'Offline',
+  C27: 'Package', C28: 'Config', C29: 'Chromium',
 }
 const REPORT = 'test-results/report.json'
 const run = (...args: string[]) =>

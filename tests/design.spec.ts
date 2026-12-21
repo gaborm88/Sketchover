@@ -169,7 +169,7 @@ for (const { name, config, options, masked } of [
   { name: '--no-mask-inputs wins over the config', config: { maskInputs: true }, options: { maskInputs: false }, masked: false },
   { name: 'the config keeps masking on', config: { maskInputs: true }, options: {}, masked: true },
 ]) {
-  test(`C19 dm open uses the config's viewport, and ${name}`, async ({ open }) => {
+  test(`C19 sketchover open uses the config's viewport, and ${name}`, async ({ open }) => {
     const viewport = { width: 1280, height: 760 }
     const text = `export default { capture: ${JSON.stringify({ ...config, viewport })} }\n`
     const recorder = await open(`${PROD_URL}/details.html`, { ...options, config: text })
@@ -189,17 +189,17 @@ for (const { name, config, options, masked } of [
   })
 }
 
-test('C19 dm catalog and dm validate name the settings they miss', async ({ plan }) => {
+test('C19 sketchover catalog and sketchover validate name the settings they miss', async ({ plan }) => {
   const missing = await run(plan.project, ['catalog']).done
   expect(missing.code).toBe(1)
-  expect(missing.stderr).toContain('dm catalog needs ds.package, ds.entry, ds.tokens in designmode.config.ts')
+  expect(missing.stderr).toContain('sketchover catalog needs ds.package, ds.entry, ds.tokens in sketchover.config.ts')
   const validate = await plan.dm('validate')
   expect(validate.code).toBe(1)
-  expect(validate.stderr).toContain('dm validate needs ds.package, ds.entry, ds.tokens in designmode.config.ts')
-  await writeFile(join(plan.project, 'designmode.config.ts'), "export default { ds: { package: 'ui', entry: 'src/index.ts' } }\n")
+  expect(validate.stderr).toContain('sketchover validate needs ds.package, ds.entry, ds.tokens in sketchover.config.ts')
+  await writeFile(join(plan.project, 'sketchover.config.ts'), "export default { ds: { package: 'ui', entry: 'src/index.ts' } }\n")
   const one = await run(plan.project, ['catalog']).done
   expect(one.code).toBe(1)
-  expect(one.stderr).toContain('dm catalog needs ds.tokens in designmode.config.ts')
+  expect(one.stderr).toContain('sketchover catalog needs ds.tokens in sketchover.config.ts')
   // Without a config, a plan works as before.
   const { changes } = await plan.apply({ op: 'setText', step: '06', target: await plan.idOf('06', 'main > h1'), text: 'Details' })
   expect(changes).toHaveLength(1)
@@ -210,7 +210,7 @@ test('C21 the catalog opens Storybook only when the package or its build changed
   const build = join(project.dir, 'storybook-build')
   await cp(STORYBOOK_BUILD, build, { recursive: true })
   const storybook = await serveStorybook(build)
-  await writeFile(join(project.dir, 'designmode.config.ts'), configText(storybook.url))
+  await writeFile(join(project.dir, 'sketchover.config.ts'), configText(storybook.url))
   const opened = async (...args: string[]) => {
     storybook.requests.length = 0
     const printed = await catalog(project.dir, ...args)
@@ -255,7 +255,7 @@ export const Wide: StoryObj<typeof Button> = { args: { children: 'Pay', wide: tr
   const unreachable = await catalog(project.dir)
   expect(unreachable.storybook).toBe(`Storybook at ${storybook.url} is unreachable: kept ${stories(before).length} variants from the last catalog`)
   expect(stories(await readCatalogOf(project.dir))).toEqual(stories(before))
-  await rm(join(project.dir, '.designmode/catalog.json'))
+  await rm(join(project.dir, '.sketchover/catalog.json'))
   const none = await catalog(project.dir)
   expect(none.storybook).toBe(`Storybook at ${storybook.url} is unreachable: built without it`)
   const without = await readCatalogOf(project.dir)
@@ -324,7 +324,7 @@ test('C24 validation finds what is not in the design system', async ({ designed:
     { op: 'insert', step: '06', target: title, position: 'after', component: 'Button', props: { children: 'Go' } },
   )
   // The catalog changes after the components were placed.
-  const file = join(plan.project, '.designmode/catalog.json')
+  const file = join(plan.project, '.sketchover/catalog.json')
   const found = await readCatalogOf(plan.project)
   found.components.find(({ name }) => name === 'Stepper')!.props.variant!.values = ['default']
   delete found.components.find(({ name }) => name === 'TextField')!.props.label
