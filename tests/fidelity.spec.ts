@@ -14,7 +14,7 @@ const PAGES: { style: string; path: string; acts: Act[] }[] = [
         label: 'snap',
         act: async ({ page, button }) => {
           await page.locator('.notes').evaluate((notes) => (notes.scrollTop = 70))
-          await button('Snap').click()
+          await button('Snap (Alt+Shift+S)').click()
         },
       },
     ],

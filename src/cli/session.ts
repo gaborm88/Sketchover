@@ -2,8 +2,8 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { type BrowserContext, chromium, type Page } from 'playwright'
-import { bundle, type Capture, Capturer, writeStep } from '../capture/capture.ts'
+import { type BrowserContext, chromium, type Frame, type Page } from 'playwright'
+import { bundle, type Capture, Capturer, stepLabel, writeStep } from '../capture/capture.ts'
 import type { BarState, Interaction, Message } from '../capture/types.ts'
 import { readConfig } from './config.ts'
 
@@ -36,6 +36,8 @@ export class Session {
   private typingTimer: NodeJS.Timeout | undefined
   /** What a text field's page looked like before the user moved on. */
   private typingCapture: { page: Page; capture: Capture } | null = null
+  /** Hover steps that the page has yet to keep or drop. */
+  private hovers = new Map<string, (keep: boolean) => void>()
 
   private constructor(options: Options) {
     this.options = options
@@ -88,7 +90,9 @@ export class Session {
       this.addStep(page, { kind: 'snap', element: null })
     } else if (message.type === 'interaction' && mode === 'recording') {
       Object.assign(this.capturer.typed, message.typed)
-      this.addStep(page, message.interaction)
+      this.addStep(page, message.interaction, message.hover ? this.verdict(page, message.hover) : undefined)
+    } else if (message.type === 'hover') {
+      this.hovers.get(message.hover)?.(message.keep)
     } else if (message.type === 'typed' && mode === 'recording') {
       Object.assign(this.capturer.typed, message.typed)
       this.captureTyping(page)
@@ -110,7 +114,23 @@ export class Session {
     void this.show({})
   }
 
-  private addStep(page: Page, interaction: Interaction) {
+  /** Whether the page keeps a hover step. A page that goes away drops it. */
+  private verdict(page: Page, hover: string) {
+    return new Promise<boolean>((resolve) => {
+      const navigated = (frame: Frame) => frame === page.mainFrame() && decide(false)
+      const closed = () => decide(false)
+      const decide = (keep: boolean) => {
+        this.hovers.delete(hover)
+        page.off('framenavigated', navigated).off('close', closed)
+        resolve(keep)
+      }
+      this.hovers.set(hover, decide)
+      page.on('framenavigated', navigated).on('close', closed)
+    })
+  }
+
+  /** `keep`, for a hover, says whether to write the step once it is captured. */
+  private addStep(page: Page, interaction: Interaction, keep?: Promise<boolean>) {
     const since = Date.now()
     const order = ++this.received
     clearTimeout(this.typingTimer)
@@ -120,7 +140,7 @@ export class Session {
       const { redact } = this.capturer
       const { element } = interaction
       if (element) Object.assign(element, { name: redact(element.name), text: redact(element.text), selector: redact(element.selector) })
-      const label = element ? `${element.type} "${element.name}"` : interaction.kind
+      const label = stepLabel(interaction)
       try {
         const typing = interaction.kind === 'input' && this.typingCapture?.page === page ? this.typingCapture.capture : null
         this.typingCapture = null
@@ -131,11 +151,13 @@ export class Session {
         })
         // The click that left the field has already changed the page; show the field as it was.
         if (typing && this.received !== order) capture = typing
+        if (keep && !(await keep)) return
         const step = String(recording.steps.length + 1).padStart(2, '0')
         await writeStep(recording.dir, step, capture, { interaction })
         recording.steps.push({ step, url: capture.url, interaction })
         await this.show({ status: `Recorded: ${label} · step ${recording.steps.length}` })
       } catch (error) {
+        if (keep && !(await keep)) return
         const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0]!
         await this.show({ status: `Capture failed: ${label}. ${redact(reason)}`, failed: true })
       }
@@ -171,7 +193,7 @@ export class Session {
       return null
     }
     const flows = join(this.options.cwd, '.sketchover', 'flows')
-    const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'untitled'
+    const slug = slugOf(name) || 'untitled'
     let flow = slug
     for (let n = 2; existsSync(join(flows, flow)); n++) flow = `${slug}-${n}`
     const summary = {
@@ -203,3 +225,6 @@ async function ignoreCaptures(cwd: string) {
   if (/^\/?\.sketchover\/?\s*$/m.test(text)) return
   await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}.sketchover/\n`)
 }
+
+/** A folder name for a name the user typed. */
+export const slugOf = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')

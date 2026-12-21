@@ -10,7 +10,7 @@ import { expect } from '@playwright/test'
 import { PNG } from 'pngjs'
 import type { Operation } from '../src/plan/types.ts'
 import { fidelity, measure, percent, PIXEL_LIMIT } from './helpers.ts'
-import { compare, pictureOf, redesign, run, sendAnnotations, STEPS, test } from './plan-helpers.ts'
+import { compare, pictureOf, redesign, run, sendAnnotations, specOf, STEPS, test } from './plan-helpers.ts'
 
 const worst = (ratios: number[]) => percent(Math.max(...ratios))
 
@@ -121,6 +121,42 @@ test('C11 a message reaches the agent and the reply reaches the panel', async ({
   await expect.poll(() => existsSync(join(project, '.sketchover/session.json'))).toBe(false)
   expect((await plan.dm('poll')).stderr).toContain('No plan is open')
   measure('element and area delivered, killed polls lose nothing')
+})
+
+test('C34 the user renames the plan and a step, and removes a step, in the panel', async ({ plan }) => {
+  const { page, project } = plan
+  const planName = page.getByLabel('Plan name')
+  await expect(planName).toHaveValue('redesign')
+  await planName.fill('Shorter Checkout')
+  await planName.press('Enter')
+  await expect(page).toHaveTitle('Plan: shorter-checkout')
+  await expect(planName).toHaveValue('shorter-checkout')
+  expect(existsSync(join(project, '.sketchover/plans/shorter-checkout/changes.json'))).toBe(true)
+  expect(existsSync(plan.planDir)).toBe(false)
+
+  // The name of a step is kept in the flow.
+  await plan.show('02', 'plan')
+  const stepName = page.getByLabel('Name of step 02')
+  await stepName.fill('Delivery')
+  await stepName.press('Enter')
+  await expect(page.locator('.strip button', { hasText: '02 Delivery' })).toBeVisible()
+  expect(JSON.parse(await readFile(join(plan.flowDir, 'steps/02/step.json'), 'utf8')).title).toBe('Delivery')
+  await stepName.fill('Not this')
+  await stepName.press('Escape')
+  await expect(stepName).toHaveValue('Delivery')
+
+  // The agent hears of a removed step.
+  const waiting = run(project, ['poll'])
+  await expect(page.locator('.agent')).toContainText('waiting')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Remove step' }).click()
+  expect(JSON.parse((await waiting.done).stdout).messages).toMatchObject([{ text: 'I removed step 02.' }])
+  await expect(page.locator('.strip button', { hasText: '02 Delivery' })).toContainText('Removed')
+  await expect(page.getByRole('button', { name: 'Remove step' })).toBeDisabled()
+
+  const saved = await plan.dm('save')
+  expect(saved.stdout).toContain(join('plans', 'shorter-checkout', 'plan.html'))
+  measure('plan and step renamed, step removed from the panel')
 })
 
 test('C12 every operation changes the plan and not the original', async ({ plan }) => {
@@ -311,7 +347,7 @@ test('C15 the saved plan looks like the plan page and can be replayed', async ({
   }
   expect(requests).toEqual([])
 
-  const spec = await readFile(join(plan.planDir, 'spec.md'), 'utf8')
+  const spec = await specOf(plan.planDir)
   for (const name of ['RouteMap', 'DetailsForm', 'DeliveryOptions', 'CartItem', 'ProgressBar', 'Three steps.']) expect(spec).toContain(name)
   // Listed once, although two steps have it.
   expect(spec.split('## New components needed')[1]!.trim()).toBe('### ProgressBar\n\n```html\n<p>Step 2 of 3</p>\n```\n\nUsed in step 05, 08.')
@@ -333,6 +369,77 @@ test('C15 the saved plan looks like the plan page and can be replayed', async ({
     await Promise.all((await readdir(join(plan.planDir, 'steps'))).map((step) => readFile(join(plan.planDir, 'steps', step, 'dom.html'), 'utf8'))),
   )
   measure(`${ratios.length} views, at most ${worst(ratios)}; replay identical`)
+})
+
+test('C32 plan.html starts with the spec, and the notes cannot run or load anything', async ({ plan, viewer }) => {
+  await redesign(plan)
+  const notes = join(plan.project, 'notes.md')
+  const long = 'word'.repeat(800)
+  await writeFile(notes, `## Goal\n\nThree *steps*.\n\n<script>window.ran = 1</script>\n\n<img src="https://example.com/x.png">\n\nSee [the brief](https://example.com/brief).\n\n${long}\n`)
+  const { code, stdout } = await plan.dm('save', '--notes', notes)
+  expect(code).toBe(0)
+  expect(JSON.parse(stdout).files).toEqual([join(plan.planDir, 'plan.html'), join(plan.planDir, 'changes.json')])
+  expect(existsSync(join(plan.planDir, 'spec.md'))).toBe(false)
+
+  const html = await readFile(join(plan.planDir, 'plan.html'), 'utf8')
+  const [spec, pictures] = html.split('<!-- end of spec -->')
+  expect(pictures, 'one marker').toBeDefined()
+  expect(html.split('\n')[0]).toMatch(/^<!--.*end of spec.*-->$/)
+  // The policy in the head names data: as a source; that is no data URL.
+  expect(spec).not.toMatch(/<(img|iframe)[\s>]|data:[\w.+-]+\//i)
+  expect(pictures).toMatch(/<iframe[\s>]/)
+  expect(pictures).toMatch(/data:[\w.+-]+\//)
+  expect(Math.max(...spec!.split('\n').map((line) => line.length))).toBeLessThanOrEqual(1000)
+  // Every changed step links its two screenshots.
+  const links = [...spec!.matchAll(/<a href="([^"]+)">(original|plan)<\/a>/g)].map(([, href]) => join(plan.planDir, decodeURI(href!)))
+  expect(links).toHaveLength(2 * (await readdir(join(plan.planDir, 'steps'))).length)
+  for (const file of links) expect(existsSync(file), file).toBe(true)
+  expect(links.filter((file) => file.startsWith(plan.flowDir))).toHaveLength(links.length / 2)
+
+  const offline = await viewer.newContext({ offline: true })
+  const saved = await offline.newPage()
+  const requests: string[] = []
+  saved.on('request', (request) => /^(data|about):/.test(request.url()) || requests.push(request.url()))
+  const url = pathToFileURL(join(plan.planDir, 'plan.html')).href
+  await saved.goto(url)
+  const rendered = saved.locator('.spec .notes')
+  await expect(rendered.locator('h2')).toHaveText('Goal')
+  await expect(rendered.locator('em')).toHaveText('steps')
+  await expect(rendered.locator('script, img')).toHaveCount(0)
+  await expect(rendered).toContainText('<script>window.ran = 1</script>')
+  await expect(rendered).toContainText('<img src="https://example.com/x.png">')
+  await expect(rendered.locator('a')).toHaveAttribute('href', 'https://example.com/brief')
+  expect(await rendered.innerText()).toContain(long)
+  expect(await saved.evaluate(() => 'ran' in window)).toBe(false)
+  await saved.waitForLoadState('networkidle')
+  expect(requests).toEqual([url])
+  await offline.close()
+  measure(`${links.length} screenshot links, longest spec line ${Math.max(...spec!.split('\n').map((line) => line.length))} characters`)
+})
+
+test('C33 plan names the spec template, and the notes that follow it are in the spec', async ({ plan }) => {
+  expect((await plan.dm('end')).code).toBe(0)
+  await expect.poll(() => existsSync(join(plan.project, '.sketchover/session.json'))).toBe(false)
+  const config = join(plan.project, 'sketchover.config.ts')
+  const template = join(plan.project, 'team/spec-template.md')
+
+  await writeFile(config, "export default { spec: { template: 'team/spec-template.md' } }\n")
+  const before = await hashOf(plan.project)
+  const missing = await plan.dm('plan', 'checkout', '--name', 'another')
+  expect(missing.code).not.toBe(0)
+  expect(missing.stderr).toContain(template)
+  expect(await hashOf(plan.project)).toBe(before)
+
+  await mkdir(join(plan.project, 'team'))
+  await writeFile(template, '# Our specs\n\nThe notes have a ## Goal, a ## Rollout and an ## Open questions section.\n')
+  expect(await plan.start()).toContain(template)
+  const notes = join(plan.project, 'notes.md')
+  await writeFile(notes, '## Goal\n\nThree steps.\n\n## Rollout\n\n1. Behind a flag for 10% of carts.\n2. Then everyone.\n\n## Open questions\n\n- None.\n')
+  expect((await plan.dm('save', '--notes', notes)).code).toBe(0)
+  const spec = await specOf(plan.planDir)
+  expect(spec).toContain('Rollout\n\nBehind a flag for 10% of carts.\nThen everyone.')
+  expect(spec.indexOf('Rollout')).toBeLessThan(spec.indexOf('## Steps'))
+  measure('missing template refused with nothing changed; the template named; Rollout in the spec')
 })
 
 test('C16 the server refuses everything else', async ({ plan }) => {

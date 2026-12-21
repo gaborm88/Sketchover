@@ -48,7 +48,7 @@ export type ElementInfo = {
   elementId: string | null
 }
 
-export type Interaction = { kind: 'start' | 'click' | 'change' | 'input' | 'snap'; element: ElementInfo | null }
+export type Interaction = { kind: 'start' | 'click' | 'change' | 'input' | 'snap' | 'hover'; element: ElementInfo | null }
 
 export type BarState = {
   mode: 'idle' | 'consent' | 'recording' | 'naming' | 'saving'
@@ -60,4 +60,6 @@ export type Message =
   | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'stop' }
   | { type: 'save'; name: string }
   | { type: 'typed'; typed: Typed }
-  | { type: 'interaction'; interaction: Interaction; typed: Typed }
+  /** `hover` names a hover step, which a later `hover` message keeps or drops. */
+  | { type: 'interaction'; interaction: Interaction; typed: Typed; hover?: string }
+  | { type: 'hover'; hover: string; keep: boolean }

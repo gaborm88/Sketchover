@@ -16,7 +16,7 @@ const USAGE = `Usage:
   sketchover poll [--timeout <seconds>]      Wait for messages from the user, at most 240 seconds
   sketchover reply <text> [--ops <file>]     Answer the user and apply the operations in a JSON file
   sketchover validate                        Check the plan against the design system
-  sketchover save [--notes <file>]           Write plan.html and spec.md
+  sketchover save [--notes <file>]           Write plan.html, with the spec, and changes.json
   sketchover end                             Close the plan
 
   --rebuild         Build the catalog even if the package and the stories did not change.

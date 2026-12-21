@@ -31,8 +31,11 @@ function frameOf(step: string, { width, height }: { width: number; height: numbe
       step,
       loaded.then(async () => {
         // Fonts are only requested by a layout, which may come after the load event.
-        frame.contentDocument!.body.getBoundingClientRect()
-        await frame.contentDocument!.fonts.ready
+        const doc = frame.contentDocument!
+        doc.body.getBoundingClientRect()
+        await doc.fonts.ready
+        // A copied element has no hover state.
+        for (const root of [doc, ...shadowRootsIn(doc)]) for (const el of root.querySelectorAll('[data-dm-hover]')) el.removeAttribute('data-dm-hover')
         return frame
       }),
     )
@@ -143,6 +146,7 @@ function parse(html: string) {
   holder.setHTML(html, { sanitizer: new Sanitizer({ removeElements: ['style', 'link', 'meta', 'base', 'template', 'noscript'] }) })
   const element = holder.firstElementChild
   if (!element || holder.childElementCount > 1 || textOf(holder) !== textOf(element)) throw new Error('"html" must be exactly one element')
+  for (const el of [element, ...element.querySelectorAll('[data-dm-hover]')]) el.removeAttribute('data-dm-hover')
   return element
 }
 

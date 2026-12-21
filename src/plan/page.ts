@@ -14,7 +14,11 @@ const CSS_TEXT = `
   button:disabled { opacity: .45; cursor: default; }
   :focus-visible { outline: 2px solid #8ab4ff; outline-offset: 1px; }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
-  h1 { flex: 1; min-width: 0; margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  h1 { flex: 1; display: flex; align-items: center; min-width: 0; margin: 0; font-size: 14px; overflow: hidden; white-space: nowrap; }
+  header input { field-sizing: content; min-width: 4ch; max-width: 40ch; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px;
+    background: none; color: inherit; font: inherit; }
+  header input:hover, header input:focus { border-color: #666a78; background: #17181c; }
+  .plan-name { font-weight: 600; }
   h1 small { margin-left: 8px; font-weight: 400; font-size: 13px; color: #b4b7c2; }
   .views { display: flex; padding: 2px; border-radius: 9px; background: #17181c; }
   .views button { background: none; color: #b4b7c2; }
@@ -73,7 +77,12 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return el
 }
 
+const planName = make('input', 'plan-name')
 const title = make('h1')
+const stepNumber = make('span')
+const stepName = make('input')
+const stepDetail = make('small')
+const removeStep = make('button', '', 'Remove step')
 const views = make('div', 'views')
 const stage = make('main', 'stage')
 const stepBox = make('div', 'step')
@@ -208,7 +217,11 @@ function fit() {
 function renderStep() {
   const step = stepNow()
   if (!step) return
-  title.replaceChildren(`${current} ${step.title}`, make('small', '', step.detail))
+  stepNumber.textContent = current
+  stepName.setAttribute('aria-label', `Name of step ${current}`)
+  if (document.activeElement !== stepName) stepName.value = step.title
+  stepDetail.textContent = step.detail
+  removeStep.disabled = step.removed
   for (const button of views.children) button.setAttribute('aria-pressed', String((button as HTMLButtonElement).value === view))
   for (const name of VIEWS) {
     const url = `${name}/steps/${current}/dom.html?${name === 'plan' ? step.version : 0}`
@@ -282,10 +295,36 @@ function renderCheck() {
 }
 
 function render() {
+  if (document.activeElement !== planName) planName.value = state!.plan
+  document.title = `Plan: ${state!.plan}`
   renderStep()
   renderStrip()
   renderCheck()
   renderChat()
+}
+
+async function post(path: string, body: unknown) {
+  const response = await fetch(path, { method: 'POST', body: JSON.stringify(body) })
+  if (!response.ok) throw new Error((await response.json()).error)
+}
+
+/** A name that is saved when the field loses focus or Enter is pressed. Escape puts the saved name back. */
+function nameField(field: HTMLInputElement, saved: () => string, save: (name: string) => Promise<void>) {
+  field.onkeydown = (event) => {
+    if (event.key === 'Escape') field.value = saved()
+    if (event.key === 'Enter' || event.key === 'Escape') field.blur()
+  }
+  field.onchange = async () => {
+    const name = field.value.trim()
+    if (!name || name === saved()) return void (field.value = saved())
+    try {
+      await save(name)
+      failure.textContent = ''
+    } catch (error) {
+      field.value = saved()
+      failure.textContent = `The name was not changed. ${(error as Error).message}`
+    }
+  }
 }
 
 async function sendMessage() {
@@ -343,6 +382,20 @@ views.append(
     return button
   }),
 )
+planName.setAttribute('aria-label', 'Plan name')
+planName.title = 'Rename the plan'
+stepName.title = 'Rename the step'
+nameField(planName, () => state!.plan, (name) => post('rename', { name }))
+nameField(stepName, () => stepNow()!.title, (title) => post('renameStep', { step: current, title }))
+removeStep.onclick = async () => {
+  const step = current
+  if (!confirm(`Remove step ${step} from the plan? It cannot come back.`)) return
+  try {
+    await post('removeStep', { step })
+  } catch (error) {
+    failure.textContent = `The step was not removed. ${(error as Error).message}`
+  }
+}
 agent.role = 'status'
 chat.role = 'log'
 chat.tabIndex = 0
@@ -362,7 +415,8 @@ sheet.replaceSync(CSS_TEXT)
 document.adoptedStyleSheets = [sheet]
 const header = make('header')
 const aside = make('aside')
-header.append(title, views)
+title.append(stepNumber, stepName, stepDetail)
+header.append(planName, title, removeStep, views)
 stepBox.append(frames.original, frames.plan, marks, hover, cover)
 stage.append(stepBox, removed)
 form.append(pendingList, failure, input, submit)
@@ -374,10 +428,8 @@ const events = new EventSource('events')
 events.onmessage = ({ data }) => {
   const next = JSON.parse(data) as PlanState
   const versionOf = (other: PlanState | null) => other?.steps.find(({ step }) => step === current)?.version
-  if (!state) {
-    current = next.steps[0]!.step
-    document.title = `Plan: ${next.plan}`
-  } else if (versionOf(state) !== versionOf(next)) view = 'plan'
+  if (!state) current = next.steps[0]!.step
+  else if (versionOf(state) !== versionOf(next)) view = 'plan'
   state = next
   submit.disabled = false
   render()

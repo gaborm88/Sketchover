@@ -8,7 +8,7 @@ import type { Catalog } from '../src/catalog/catalog.ts'
 import type { Operation, Rendered, Report } from '../src/plan/types.ts'
 import { measure, percent, PIXEL_LIMIT, PROD_URL } from './helpers.ts'
 import { catalog, configText, openStory, readCatalogOf, serveStorybook, STORYBOOK_BUILD, test } from './design-helpers.ts'
-import { compare, type OpenPlan, pictureOf, run, STEPS } from './plan-helpers.ts'
+import { compare, type OpenPlan, pictureOf, run, specOf, STEPS } from './plan-helpers.ts'
 
 test('C20 the catalog lists what the package exports, with its stories and recordings', async ({ project }) => {
   const printed = await catalog(project.dir)
@@ -178,7 +178,7 @@ for (const { name, config, options, masked } of [
     await recorder.record()
     await page.getByLabel('Full name').focus()
     await page.keyboard.type('Zyx Quorvath')
-    await recorder.button('Snap').click()
+    await recorder.button('Snap (Alt+Shift+S)').click()
     await recorder.confirmed('snap')
     const flow = await recorder.save('configured')
     const saved = JSON.parse(await readFile(join(flow, 'flow.json'), 'utf8'))
@@ -404,7 +404,7 @@ test('C25 spec.md shows placed components, imports, token changes and the check'
   )
   const { code } = await plan.dm('save')
   expect(code).toBe(0)
-  const spec = await readFile(join(plan.planDir, 'spec.md'), 'utf8')
+  const spec = await specOf(plan.planDir)
   expect(spec).toContain('Components placed:\n\n- `<Stepper steps={3} current={2} labels={["Cart","Details","Pay"]} />` from `@example/ui`, rendered by its story\n- `<TextField label="Email" />` from `@example/ui`, shown as a placeholder: it has no story')
   expect(spec).toMatch(/Components involved: .*TextField from `@example\/ui`/)
   expect(spec).toContain('## Design system changes\n\n- `--ui-color-primary`: `var(--ui-color-blue-600)` becomes `var(--ui-color-blue-700)`, in every step')

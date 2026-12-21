@@ -74,11 +74,8 @@ export class Freezer {
       out += text.slice(end, match.index) + replaced[i]
       end = match.index + match[0].length
     })
-    // The frozen page has no pointer or focus; saved attributes stand in for them.
-    return (out + text.slice(end)).replace(
-      /(?<!\\):(hover|focus-visible|focus-within|focus)(?![-\w])/g,
-      '[data-dm-$1]',
-    )
+    // The frozen page has no focus; saved attributes stand in for it. The pointer still hovers in the plan view.
+    return withHoverCopies(out + text.slice(end)).replace(/(?<!\\):(focus-visible|focus-within|focus)(?![-\w])/g, '[data-dm-$1]')
   }
 
   async stylesheet(sheets: Sheet[], currentCss: (sheet: Sheet) => Promise<string | null>) {
@@ -172,6 +169,42 @@ export class Freezer {
     if (id > 0) out['data-dm-id'] = `${this.doc}-${id}`
     return out
   }
+}
+
+const HOVER = /(?<!\\):hover(?![-\w])/
+// Strings stay as they are.
+const HOVER_OUTSIDE_STRINGS = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<!\\):hover(?![-\w])/g
+
+/** Follows each rule whose selector has `:hover` with a copy for the elements that were hovered when the step was taken. */
+function withHoverCopies(css: string) {
+  const copies: { at: number; text: string }[] = []
+  const open: { start: number; hover: boolean }[] = []
+  let start = 0
+  for (let i = 0; i < css.length; i++) {
+    const char = css[i]
+    if (char === '"' || char === "'") {
+      for (i++; i < css.length && css[i] !== char; i++) if (css[i] === '\\') i++
+    } else if (char === '/' && css[i + 1] === '*') {
+      i = css.indexOf('*/', i + 2)
+      if (i < 0) break
+      i++
+    } else if (char === '{') {
+      const prelude = css.slice(start, i).replace(/\/\*[^]*?\*\//g, '').trim()
+      open.push({ start, hover: !prelude.startsWith('@') && prelude.search(HOVER) >= 0 })
+      start = i + 1
+    } else if (char === '}' || char === ';') {
+      const rule = char === '}' ? open.pop() : null
+      if (rule?.hover) copies.push({ at: i + 1, text: `\n${css.slice(rule.start, i + 1).trim().replace(HOVER_OUTSIDE_STRINGS, (_all, string) => string ?? '[data-dm-hover]')}` })
+      start = i + 1
+    }
+  }
+  let out = ''
+  let end = 0
+  for (const copy of copies) {
+    out += css.slice(end, copy.at) + copy.text
+    end = copy.at
+  }
+  return out + css.slice(end)
 }
 
 const IMPORT = /@import\s+(?:url\(\s*["']?([^"')]+)["']?\s*\)|["']([^"']+)["'])([^;]*);/g

@@ -13,9 +13,12 @@ export async function openPlan(cwd: string, flow: string, name: string) {
   // Tests look at the page with a browser of their own.
   const browser = await chromium.launch({ headless: process.env.DM_HEADLESS === '1' })
   const page = await browser.newPage({ viewport: null })
+  // Without a listener, Playwright dismisses the page's confirm() by itself.
+  page.on('dialog', () => {})
   await page.goto(server.base)
   const stopped = new Promise((resolve) => ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => process.once(signal, resolve)))
   console.log(`The plan "${name}" is open. Run "sketchover poll" to wait for messages. Close the window or run "sketchover end" to finish.`)
+  if (plan.template) console.log(`The notes of the spec follow the template ${plan.template}. Read it before writing them.`)
   await Promise.race([server.ended, stopped, new Promise((resolve) => page.once('close', resolve))])
   await server.close()
   await browser.close()

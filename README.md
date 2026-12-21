@@ -1,8 +1,9 @@
 # Sketchover
 
-Sketchover records a flow in your real web app and lets you redesign it with your AI agent, without touching code. You click through the app once to record its steps. Then the agent opens a frozen copy of those steps, your own DOM and CSS, with a chat panel beside it: you click what you mean and say what you want, and the agent changes the copy using the components of your design system. The result is a `plan.html` to review with people and a `spec.md` that names the components, imports and props, for a coding agent to implement. Everything runs on your machine.
+Sketchover records a flow in your real web app and lets you redesign it with your AI agent, without touching code. You click through the app once to record its steps. Then the agent opens a frozen copy of those steps, your own DOM and CSS, with a chat panel beside it: you click what you mean and say what you want, and the agent changes the copy using the components of your design system. The result is a `plan.html` to review with people. It starts with a spec that names the components, imports and props, for a coding agent to implement. Everything runs on your machine.
 
-![Recording the example checkout, planning a change with the agent and saving the plan](.github/demo.gif)
+<!-- DEMO PLACEHOLDER: a recording of the whole loop (record a flow, plan with the agent, save the plan) goes here once the UI settles. -->
+> **Demo:** coming soon.
 
 ## Quickstart
 
@@ -40,9 +41,11 @@ Record the checkout flow:
 npx sketchover open http://localhost:5183
 ```
 
-1. Chromium opens the app with a small bar at the bottom. Press **Record**, read the warning and press **Accept and record**.
+1. Chromium opens the app with a small bar at the bottom. Press **Record**, read the warning and press **Accept and record**. If you cannot see the bar, the window is taller than your screen: lower `capture.viewport` in `sketchover.config.ts` (see [Config](#config)).
 2. Click **Choose delivery**, pick **Express delivery**, click **Enter your details**, fill in the form and click **Review order**. The bar confirms every step.
-3. Press **Stop**, name the flow `checkout` and press **Save flow**. Then close the browser.
+
+   To record what shows on hover, rest the pointer on it: a tooltip or menu that appears gives a step. **Snap (Alt+Shift+S)**, or **Option+Shift+S** on macOS, snaps the page as it is, with the element under the pointer, wherever the focus is.
+3. Press **Stop**, name the flow `checkout` and press **Save flow**. Then close the browser. The flow is saved in `.sketchover/flows/checkout/`.
 
 Add the skill for your agent:
 
@@ -50,7 +53,48 @@ Add the skill for your agent:
 npx skills add <owner>/sketchover --skill sketchover
 ```
 
-Start a new session of your agent in this folder and ask, for example: "Use Sketchover to plan a shorter checkout from the checkout flow." A window opens with the steps and a chat panel. Click an element or drag over an area, write what you want and press **Send**. When you like the plan, ask the agent to save it. The plan is in `.sketchover/plans/<plan>/`: open `plan.html` in a browser and give `spec.md` to whoever implements it.
+Start a new session of your agent in this folder and ask, for example: "Use Sketchover to plan a shorter checkout from the checkout flow." A window opens with the steps and a chat panel. Click an element or drag over an area, write what you want and press **Send**. When you like the plan, ask the agent to save it. The plan is in `.sketchover/plans/<plan>/`: open `plan.html` in a browser and give it to whoever implements it. The spec is at its top.
+
+## The plan window
+
+- **Header.** On the left is the plan's name, then the number and name of the step you look at. Click a name to change it, and press Enter. Escape keeps the old name. **Remove step** takes the step out of the plan, and **Original** and **Plan** switch between the step as recorded and as planned.
+- **Stage.** The step itself. Click an element to point at it, or drag over an area. Each becomes a numbered mark, listed above the message box. The wheel scrolls the step.
+- **Strip.** All steps, with their state: *As recorded*, *Changed* or *Removed*. Click one to show it.
+- **Chat.** Write what you want and press **Send**, or Enter. Shift+Enter starts a new line. The top of the panel says whether the agent is listening, working, or away. A message sent while it is away waits for it.
+
+## Names
+
+| What | Where the name comes from | How to change it |
+| --- | --- | --- |
+| Flow | You type it when you press **Save flow**. Its folder is the name in lower case, with dashes: `Google search` becomes `.sketchover/flows/google-search/`. | Record it again under another name. |
+| Plan | `--name` when the plan opens. Without it, the plan has the flow's name. One flow can have many plans, and opening a plan by its name again continues it. | Edit the name in the plan window. Its folder in `.sketchover/plans/` moves with it. |
+| Step | The page's title when it was recorded, so several steps can share a name. | Edit the name in the plan window. It is saved in the flow, so every plan of that flow shows it, in the strip and in `plan.html`. |
+
+**Remove step** removes a step from the plan, not from the flow. The recording keeps it, and a removed step cannot come back in that plan. The agent gets a message that you removed it.
+
+## What is saved
+
+Everything is under `.sketchover/` in your project, which `open` adds to `.gitignore`.
+
+```
+.sketchover/
+  flows/<flow>/
+    flow.json              the steps in order, the viewport and how each was recorded
+    assets/                images and fonts the pages used
+    steps/<NN>/
+      dom.html             the frozen page: your DOM, with its scripts left out
+      styles.css           the styles it used
+      screenshot.png       a picture of it
+      step.json            URL, name and what you clicked or hovered
+  plans/<plan>/
+    changes.json           the operations of the plan
+    chat.json              the chat in the plan window
+    steps/<NN>/            changed steps only: dom.html and screenshot.png
+    plan.html              written by "save"
+  catalog.json             written by "catalog"
+```
+
+Each step is saved both as HTML and as a picture. `dom.html` is what the plan window shows and changes, so a step looks and measures like your app. `screenshot.png` is for the strip, for the agent to look at, and for the links in the spec. `plan.html` shows each step as HTML, the original next to the plan, so it works offline and you can select its text.
 
 ## Install in your project
 
@@ -74,7 +118,7 @@ The first `open` adds `.sketchover/` to your `.gitignore`. Captures can hold cus
 | `sketchover poll [--timeout <seconds>]` | Waits for the user's messages, at most 240 seconds. |
 | `sketchover reply <text> [--ops <file>]` | Answers the user and applies the operations in a JSON file. |
 | `sketchover validate` | Checks the plan against the design system. |
-| `sketchover save [--notes <file>]` | Writes `plan.html`, `changes.json` and `spec.md`. |
+| `sketchover save [--notes <file>]` | Writes `plan.html`, which starts with the spec, and `changes.json`. |
 | `sketchover end` | Closes the plan. |
 
 You run `open` and, when the design system changes, `catalog`. The agent runs the rest, as the skill tells it.
@@ -89,6 +133,7 @@ export default {
   ds: { package: 'examples/ui', entry: 'src/index.ts', tokens: 'src/tokens.css' },
   storybook: { url: 'http://localhost:6006' },
   capture: { maskInputs: true, viewport: { width: 1440, height: 900 } },
+  spec: { template: 'spec-template.md' },
 }
 ```
 
@@ -100,16 +145,17 @@ export default {
 | `ds.tokens` | The CSS file with the design tokens as custom properties, relative to `ds.package`. |
 | `storybook.url` | A served static Storybook build of the design system (`storybook build`, then any static server). Without it, placed components are built from the package and the recordings, and may show as placeholders. |
 | `capture.maskInputs` | Masks what is typed into fields. Default `true`. `open --no-mask-inputs` turns it off for one recording. |
-| `capture.viewport` | The window size for recording. Steps are planned at the size they were recorded. Default 1440 × 900. |
+| `capture.viewport` | The window size for recording. Steps are planned at the size they were recorded. Default 1440 × 900. The window is this size plus the browser's toolbar, so on a smaller screen, such as 1920 × 1080 at 125%, use a lower height, for example 700. |
+| `spec.template` | A Markdown or HTML file, relative to the project, that says what the notes of a spec must cover, such as your sections for rollout or accessibility. The agent writes the notes following it. Without it, the notes have a goal and open questions. The steps, components and checks are always in the spec. |
 
 `catalog` needs `ds.package`, `ds.entry` and `ds.tokens`. Without a `ds` section, plans can still move, copy, remove and rewrite what the app already has.
 
 ## How it works
 
-- **Record.** `open` launches Playwright's Chromium with a profile in `~/.sketchover/profile`, so you log in once. Each click, and each **Snap**, saves a step to `.sketchover/flows/<flow>/steps/`: a screenshot, a snapshot of the DOM, the collected styles, the URL and the element that was clicked.
+- **Record.** `open` launches Playwright's Chromium with a profile in `~/.sketchover/profile`, so you log in once. Each click, each **Snap**, and each rest of the pointer that shows something new saves a step to `.sketchover/flows/<flow>/steps/`: a screenshot, a snapshot of the DOM, the collected styles, the URL and the element that was clicked or hovered. Hovered elements keep their hover styles in the copy.
 - **Catalog.** `catalog` reads the design system's components and props from its package, renders each story through Storybook, and finds where the recorded steps already use the components.
 - **Plan.** `plan` serves the recorded steps locally in a window, with the chat panel and a strip of steps. The agent reads the steps and the catalog, and answers with operations such as remove, move, copy from another step, or place a component with props. They apply to the frozen copy, so it looks like your app. Nothing in your source changes.
-- **Save.** `save` writes `plan.html` with the original and the plan of every step, `changes.json` with the operations, and `spec.md` with the changes, the components and their imports and props, and an acceptance check per step.
+- **Save.** `save` writes `plan.html` and `changes.json` with the operations. `plan.html` starts with the spec: the agent's notes, the changes, the components and their imports and props, and an acceptance check per step, with links to the screenshots. The original and the plan of every step follow it.
 
 No telemetry: Sketchover sends nothing anywhere. What leaves your machine is what your agent sends to its model.
 

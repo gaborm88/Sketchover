@@ -32,7 +32,7 @@ test('C9 live google.com flow', async ({ open, viewer }) => {
 
   await page.keyboard.type('design systems', { delay: 60 })
   await expect(page.getByRole('option').first()).toBeVisible()
-  await recorder.button('Snap').click()
+  await recorder.button('Snap (Alt+Shift+S)').click()
   const snap = await recorder.confirmed('snap')
   await stopIfBlocked()
   await expect(page.getByRole('option').first()).toBeVisible()

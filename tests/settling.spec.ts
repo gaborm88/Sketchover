@@ -18,7 +18,7 @@ test('C8 a page that polls forever', async ({ open }) => {
   }
   await timed('start', () => recorder.button('Accept and record').click())
   await timed('button "Receipt"', () => recorder.page.getByRole('button', { name: 'Receipt' }).click())
-  await timed('snap', () => recorder.button('Snap').click())
+  await timed('snap', () => recorder.button('Snap (Alt+Shift+S)').click())
   expect(polls).toBeGreaterThan(20)
   for (const time of times) expect(time).toBeLessThanOrEqual(STEP_LIMIT_MS)
   measure(`slowest step ${Math.max(...times)} ms of ${STEP_LIMIT_MS} ms, ${polls} polls meanwhile`)

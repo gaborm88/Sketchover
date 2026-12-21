@@ -3,6 +3,7 @@ import { fieldValue, getVersion, isTextField, keepTyped, maskedAreas, read, reme
 import type { BarState, ElementInfo, Interaction, Message } from '../capture/types.ts'
 import { Bar } from './bar.ts'
 import { describe, targetOf } from './describe.ts'
+import { watchHovers } from './hover.ts'
 
 declare global {
   interface Window {
@@ -50,8 +51,35 @@ function start() {
     void window.dmSend(action === 'save' ? { type: 'save', name: bar.flowName } : { type: action })
   }
 
-  const record = (kind: Interaction['kind'], element: ElementInfo) => {
+  const record = (kind: Interaction['kind'], element: ElementInfo | null) => {
     if (mode === 'recording') void window.dmSend({ type: 'interaction', interaction: { kind, element }, typed })
+  }
+
+  // Before the shortcut, so that snapping while a hover shows keeps that hover.
+  watchHovers(() => mode === 'recording', (event) => bar.owns(event), (el) => {
+    const hover = crypto.randomUUID()
+    void window.dmSend({ type: 'interaction', interaction: { kind: 'hover', element: describe(el) }, typed, hover })
+    return (keep) => void window.dmSend({ type: 'hover', hover, keep })
+  })
+
+  let pointer: Element | null = null
+  addEventListener('pointermove', (event) => {
+    const node = event.composedPath()[0]
+    if (event.isTrusted) pointer = node instanceof Element && !bar.owns(event) ? node : null
+  }, { capture: true, passive: true })
+
+  // Alt+Shift+S (Option+Shift+S on macOS) snaps the element under the pointer, wherever the focus is. The app never sees the S.
+  let snapKey = false
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    addEventListener(type, (event) => {
+      const { code, altKey, shiftKey, ctrlKey, metaKey, repeat } = event as KeyboardEvent
+      const isSnap = mode === 'recording' && code === 'KeyS' && altKey && shiftKey && !ctrlKey && !metaKey
+      if (!event.isTrusted || code !== 'KeyS' || !(isSnap || snapKey)) return
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      snapKey = type !== 'keyup'
+      if (type === 'keydown' && isSnap && !repeat) record('snap', pointer?.isConnected ? describe(targetOf(pointer)) : null)
+    }, true)
   }
 
   let pressed: { node: Element; target: Element; info: ElementInfo } | null = null

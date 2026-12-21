@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { mimeOf } from '../capture/assets.ts'
 import type { Rect } from '../capture/types.ts'
 import type { Catalog } from '../catalog/catalog.ts'
 import { describeChange, jsxOf } from './changes.ts'
+import { escape, markdown } from './markdown.ts'
 import { type Plan, type RecordedStep, reasonFor } from './plan.ts'
 import type { Annotation, Report } from './types.ts'
 
@@ -25,8 +26,12 @@ const STYLE = `
   .removed { display: grid; place-items: center; background: none; color: #555966; }
   .mark { position: absolute; box-sizing: border-box; border: 3px solid #2f6fed; }
   .mark b { position: absolute; left: -3px; bottom: 100%; padding: 0 10px; background: #2f6fed; color: #fff; font-size: 24px; }
+  .spec { max-width: 960px; margin-bottom: 48px; padding-bottom: 32px; border-bottom: 1px solid #c9ccd6; }
+  .spec > pre { white-space: pre-wrap; font: 14px/1.5 ui-monospace, monospace; }
+  .notes { padding: 4px 16px; background: #fff; border-radius: 6px; }
+  .notes p, .notes li { color: inherit; }
+  .notes pre { overflow: auto; }
 `
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const list = (items: string[]) => `<ol>${items.map((item) => `<li>${escape(item)}</li>`).join('')}</ol>`
 
 type Note = { annotation: Annotation; message: string }
@@ -97,13 +102,18 @@ ${notes.length ? `<h3>Annotations</h3>${list(notes.map(({ annotation, message })
 
 const orderOf = (plan: Plan) => plan.result.steps.filter(({ removed }) => !removed).map(({ step }) => step)
 
-export async function planHtml(plan: Plan) {
+export async function planHtml(plan: Plan, notes: string, catalog: Catalog | null) {
   const sections: string[] = []
   for (const { step, removed } of plan.result.steps) sections.push(await stepHtml(plan, plan.steps.find((other) => other.step === step)!, removed))
-  return `<!DOCTYPE html>
+  return `<!-- The spec of this plan comes first, up to the comment "end of spec". Pictures and copies of the steps follow it. -->
+<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'">
 <title>Plan: ${escape(plan.name)}</title><style>${STYLE}</style></head><body>
+<article class="spec">
+${shortLines(specHtml(plan, notes, catalog))}
+</article>
+<!-- end of spec -->
 <h1>Plan: ${escape(plan.name)}</h1>
 <p>Changes to the recorded flow ${escape(plan.flow)}. Steps in the plan: ${orderOf(plan).join(', ')}.</p>
 ${sections.join('\n')}
@@ -132,7 +142,29 @@ function checkMd(report: Report | null, plain: (text: string) => string) {
   ].join('\n')
 }
 
-export function specMd(plan: Plan, notes: string, catalog: Catalog | null) {
+const MAX_LINE = 1000
+
+/** Tools that read a file by lines cut long ones. A comment breaks a line and changes nothing that shows, also in code. */
+function shortLines(html: string) {
+  const inside = (line: string, at: number, open: string, close: string) => line.lastIndexOf(open, at - 1) > line.lastIndexOf(close, at - 1)
+  return html
+    .split('\n')
+    .map((line) => {
+      const parts: string[] = []
+      while (line.length > MAX_LINE) {
+        let at = MAX_LINE - 8
+        while (at > 0 && (inside(line, at, '<', '>') || inside(line, at, '&', ';'))) at--
+        if (at === 0) break
+        parts.push(line.slice(0, at))
+        line = line.slice(at)
+      }
+      return [...parts, line].join('<!--\n-->')
+    })
+    .join('\n')
+}
+
+/** Everything a coding agent needs to build the plan, without pictures. */
+function specHtml(plan: Plan, notes: string, catalog: Catalog | null) {
   const order = orderOf(plan)
   // Texts of the app are not Markdown. A masked value is not what the app shows.
   const plain = (text: string) => text.replace(/[\\<*_`[\]]/g, '\\$&')
@@ -158,16 +190,18 @@ export function specMd(plan: Plan, notes: string, catalog: Catalog | null) {
           ...(shows.length ? [`It shows ${quoted(shows)}.`] : []),
           ...(gone.length ? [`It no longer shows ${quoted(gone)}.`] : []),
         ]
-    return `### Step ${step}: ${plain(title)}
+    const link = (name: string, file: string) => `<a href="${escape(encodeURI(relative(plan.dir, file)))}">${name}</a>`
+    const pictures = changes.length && !removed ? `\nScreenshots: ${link('original', join(plan.flowDir, 'steps', step, 'screenshot.png'))}, ${link('plan', plan.screenshotOf(step))}\n` : ''
+    return `${text(`### Step ${step}: ${plain(title)}
 
 ${plain(reasonFor(interaction))}, at ${url}
-
+`)}${pictures}${text(`
 ${changes.length ? changes.map(({ op, applied }, i) => `${i + 1}. ${plain(describeChange(op, applied))}`).join('\n') : 'No changes.'}
 ${placed.length ? `\nComponents placed:\n\n${placed.join('\n')}\n` : ''}${components.size ? `\nComponents involved: ${involved.join(', ')}\n` : ''}
 Acceptance check:
 
 ${checks.map((check) => `- [ ] ${check}`).join('\n')}
-`
+`)}`
   })
   const added = new Map<string, string[]>()
   for (const [i, op] of plan.operations.entries()) {
@@ -178,13 +212,12 @@ ${checks.map((check) => `- [ ] ${check}`).join('\n')}
   const tokens = plan.operations.flatMap((op) =>
     op.op === 'setToken' ? [`- ${code(op.token)}: ${code(catalog?.tokens[op.token] ?? '')} becomes ${code(op.value)}, in every step`] : [],
   )
-  return `# Plan: ${plan.name}
+  // The parts sketchover writes are Markdown, shown as they are. Only the notes are rendered.
+  return `<pre>${text(`# Plan: ${plan.name}
 
-Changes to the recorded flow ${plan.flow}. Steps in the plan: ${order.join(', ')}. See plan.html for pictures and changes.json for the exact operations.
-${notes.trim() && `\n${notes.trim()}\n`}
-## Steps
-
-${steps.join('\n')}
+Changes to the recorded flow ${plan.flow}. Steps in the plan: ${order.join(', ')}. Pictures of the steps follow this spec, and changes.json next to this file holds the exact operations.
+`)}</pre>
+${notes.trim() && `<div class="notes">\n${markdown(notes)}\n</div>\n`}<pre>${text('## Steps\n\n')}${steps.join(text('\n'))}${text(`
 ## Design system changes
 
 ${tokens.join('\n') || 'None.'}
@@ -194,8 +227,11 @@ ${tokens.join('\n') || 'None.'}
 ${checkMd(plan.check, plain)}
 ## New components needed
 
-${[...added].map(([component, steps]) => `${component}\nUsed in step ${[...new Set(steps)].join(', ')}.\n`).join('\n') || 'None.\n'}`
+${[...added].map(([component, steps]) => `${component}\nUsed in step ${[...new Set(steps)].join(', ')}.\n`).join('\n') || 'None.\n'}`)}</pre>`
 }
+
+/** Text in a pre element. Quotes stay, so that the JSX reads as it is. */
+const text = (source: string) => source.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 
 /** Inline code that may hold backticks. */
 function code(text: string) {

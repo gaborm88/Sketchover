@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { expect } from '@playwright/test'
 import { DEV_URL, measure } from './helpers.ts'
 import { catalog, configText, readCatalogOf, test } from './design-helpers.ts'
-import { FULL_SIZE, openPlan, recordCheckout, redesign, run } from './plan-helpers.ts'
+import { FULL_SIZE, openPlan, recordCheckout, redesign, run, specOf } from './plan-helpers.ts'
 
 const ROOT = join(import.meta.dirname, '..')
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, stdio: 'ignore' })
@@ -61,7 +61,7 @@ test('C27 the packed package installs into an empty project and runs from there'
   await saved.goto(pathToFileURL(join(plan.planDir, 'plan.html')).href)
   await expect(saved.locator('#step-05 .mark')).toHaveCount(2)
   await expect(saved.locator('#step-05')).toContainText('Put the details here')
-  const spec = await readFile(join(plan.planDir, 'spec.md'), 'utf8')
+  const spec = await specOf(plan.planDir)
   for (const name of ['RouteMap', 'DetailsForm', 'ProgressBar', 'Three steps.']) expect(spec).toContain(name)
   expect((await plan.dm('end')).code).toBe(0)
   await plan.stop()

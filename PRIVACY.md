@@ -8,11 +8,11 @@ Each recorded step in `.sketchover/flows/<flow>/steps/<NN>/` holds:
 
 - `screenshot.png`: the page as you saw it, without the recording bar.
 - `dom.html` and `styles.css`: a copy of the page's DOM and all its CSS, including text, links and form fields.
-- `step.json`: the URL, the page title, the window size and what you clicked: its selector, its text, its accessible name and, in React dev builds, the component's name.
+- `step.json`: the URL, the page title, the window size and what you clicked or rested the pointer on: its selector, its text, its accessible name and, in React dev builds, the component's name.
 
 Fonts and images the pages use are saved in `.sketchover/flows/<flow>/assets/`. Canvases and frames are saved as images.
 
-A plan in `.sketchover/plans/<plan>/` holds copies of the steps it changed, your chat with the agent, the operations, and the files `plan.html` and `spec.md`. The catalog in `.sketchover/catalog.json` holds your design system's component names, props and tokens, and markup from your Storybook stories.
+A plan in `.sketchover/plans/<plan>/` holds copies of the steps it changed, your chat with the agent, the operations, and `plan.html`, which includes the agent's notes. The catalog in `.sketchover/catalog.json` holds your design system's component names, props and tokens, and markup from your Storybook stories.
 
 ## Where it stays
 

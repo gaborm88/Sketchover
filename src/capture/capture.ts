@@ -4,7 +4,7 @@ import { type Browser, type BrowserContext, chromium, type Page, type Request } 
 import { build } from 'esbuild'
 import { type Asset, AssetLoader, makeAsset } from './assets.ts'
 import { Freezer, type Redact } from './freeze.ts'
-import type { PageSnapshot, Typed } from './types.ts'
+import type { Interaction, PageSnapshot, Typed } from './types.ts'
 
 const QUIET_MS = 500
 /** A page that never goes quiet is captured after this long. */
@@ -196,4 +196,11 @@ export async function writeStep(flowDir: string, step: string, capture: Capture,
     await rm(dir, { recursive: true, force: true }).catch(() => {})
     throw error
   }
+}
+
+/** What the user did, as the bar names it. */
+export function stepLabel({ kind, element }: Interaction) {
+  if (!element) return kind
+  const what = `${element.type} "${element.name}"`
+  return kind === 'snap' ? `snap over ${what}` : kind === 'hover' ? `hover on ${what}` : what
 }

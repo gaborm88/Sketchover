@@ -22,6 +22,7 @@ const CSS_TEXT = `
   .failed { color: #ff9c9c; }
   .mask { position: fixed; background: #8a8d96; }
 `
+const SNAP_KEYS = navigator.platform.startsWith('Mac') ? 'Option+Shift+S' : 'Alt+Shift+S'
 type Action = 'record' | 'accept' | 'cancel' | 'snap' | 'stop' | 'save'
 
 export class Bar {
@@ -97,7 +98,7 @@ export class Bar {
       this.name.value = ''
       this.controls.replaceChildren(
         button('record', 'Record', !recording, recording),
-        button('snap', 'Snap', false, !recording),
+        Object.assign(button('snap', `Snap (${SNAP_KEYS})`, false, !recording), { title: `Snap the element under the pointer: ${SNAP_KEYS}` }),
         button('stop', 'Stop', recording, !recording),
       )
     }

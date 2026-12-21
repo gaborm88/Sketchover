@@ -23,7 +23,7 @@ export async function recordCheckout(session?: typeof Session) {
   await page.getByRole('button', { name: 'Options' }).click()
   await recorder.confirmed('button "Options"')
   await page.locator('.notes').evaluate((notes) => (notes.scrollTop = 70))
-  await button('Snap').click()
+  await button('Snap (Alt+Shift+S)').click()
   await recorder.confirmed('snap')
   await page.getByRole('link', { name: 'Choose delivery' }).click()
   await recorder.confirmed('link "Choose delivery"')
@@ -41,7 +41,7 @@ export async function recordCheckout(session?: typeof Session) {
   await recorder.confirmed('button "Review order"')
   await page.goto(`${DEV_URL}/`)
   await expect(page.getByRole('heading')).toHaveText('Your cart')
-  await button('Snap').click()
+  await button('Snap (Alt+Shift+S)').click()
   await recorder.confirmed('snap')
   await recorder.save('checkout')
   const closed = recorder.session.closed()
@@ -109,6 +109,7 @@ export async function openPlan(project: string, page: Page, bin = MAIN) {
       plan.base = `http://127.0.0.1:${port}/${token}/`
       await page.goto(plan.base)
       await expect(page.locator('.strip button')).toHaveCount(STEPS.length)
+      return output()
     },
     /** Ends `sketchover plan` the way a crash does. */
     async stop() {
@@ -169,6 +170,12 @@ export async function openPlan(project: string, page: Page, bin = MAIN) {
   }
   await plan.start()
   return plan
+}
+
+/** The text of the spec part of a saved plan.html. */
+export async function specOf(planDir: string) {
+  const [spec] = (await readFile(join(planDir, 'plan.html'), 'utf8')).split('<!-- end of spec -->')
+  return spec!.replace(/<[^>]*>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
 }
 
 /** Share of different pixels between two pictures of any one size. */

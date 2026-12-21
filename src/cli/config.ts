@@ -8,6 +8,8 @@ export type Config = {
   ds?: { package?: string; entry?: string; tokens?: string }
   storybook?: { url: string }
   capture?: { maskInputs?: boolean; viewport?: { width: number; height: number } }
+  /** A Markdown or HTML file, relative to the project, that says what the notes of a spec must cover. */
+  spec?: { template?: string }
 }
 
 export const CONFIG_FILE = 'sketchover.config.ts'

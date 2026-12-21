@@ -133,6 +133,13 @@ export class PlanServer {
         return {}
       },
       reply: () => this.plan.reply(String(body.text), body.operations, this.delivered),
+      rename: async () => (await this.plan.rename(String(body.name)), {}),
+      renameStep: async () => (await this.plan.renameStep(String(body.step), String(body.title)), {}),
+      removeStep: async () => {
+        await this.plan.removeStep(String(body.step))
+        for (const poll of this.polls) this.handOut(poll)
+        return {}
+      },
       save: async () => ({ files: await this.plan.save(String(body.notes)) }),
       validate: () => this.plan.validate(),
     }[path]

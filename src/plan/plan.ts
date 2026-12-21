@@ -2,12 +2,13 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { bundle } from '../capture/capture.ts'
+import { bundle, stepLabel } from '../capture/capture.ts'
 import type { Interaction } from '../capture/types.ts'
 import { type Catalog, checkProps, checkToken, readCatalog, resolve, storyPage } from '../catalog/catalog.ts'
-import { type Config, dsOf, readConfig } from '../cli/config.ts'
+import { CONFIG_FILE, type Config, dsOf, readConfig } from '../cli/config.ts'
+import { slugOf } from '../cli/session.ts'
 import { describeChange } from './changes.ts'
-import { planHtml, specMd } from './save.ts'
+import { planHtml } from './save.ts'
 import type { Annotation, ChatMessage, Operation, PlanState, Problem, Replay, Report } from './types.ts'
 
 export type RecordedStep = {
@@ -20,10 +21,10 @@ export type RecordedStep = {
 
 /** A flow, the operations that change it and the chat about them. */
 export class Plan {
-  readonly name: string
+  name: string
   readonly flow: string
   readonly flowDir: string
-  readonly dir: string
+  dir: string
   steps: RecordedStep[] = []
   messages: ChatMessage[] = []
   operations: Operation[] = []
@@ -31,6 +32,8 @@ export class Plan {
   /** The last design system check. */
   check: Report | null = null
   private config: Config = {}
+  /** The project's spec template, if it has one. */
+  template: string | null = null
   private cwd: string
   private storybook: Promise<Page> | null = null
   private browser!: Browser
@@ -60,6 +63,9 @@ export class Plan {
     }
     if (existsSync(chat)) this.messages = await readJson(chat)
     this.config = await readConfig(this.cwd)
+    const template = this.config.spec?.template
+    if (template) this.template = join(this.cwd, template)
+    if (this.template && !existsSync(this.template)) throw new Error(`There is no spec template ${this.template}, which ${CONFIG_FILE} names`)
   }
 
   /** The design system's catalog, as "sketchover catalog" left it. */
@@ -109,6 +115,38 @@ export class Plan {
       original: { dom: join(recorded, 'dom.html'), styles: join(recorded, 'styles.css'), screenshot: join(recorded, 'screenshot.png') },
       plan: changed && { dom: join(changed, 'dom.html'), screenshot: join(changed, 'screenshot.png') },
     }
+  }
+
+  /** Renames the plan and moves its folder. */
+  async rename(name: string) {
+    const slug = slugOf(name)
+    if (!slug) throw new Error('A plan needs a name with letters or digits')
+    if (slug === this.name) return
+    const dir = join(this.cwd, '.sketchover', 'plans', slug)
+    if (existsSync(dir)) throw new Error(`There is already a plan "${slug}"`)
+    await rename(this.dir, dir)
+    this.name = slug
+    this.dir = dir
+  }
+
+  /** Renames a step in its flow, so that every plan of the flow shows the new name. */
+  async renameStep(step: string, title: string) {
+    const recorded = this.steps.find((other) => other.step === step)
+    if (!recorded) throw new Error(`There is no step ${step}`)
+    if (!title.trim()) throw new Error('A step needs a name')
+    const file = join(this.flowDir, 'steps', step, 'step.json')
+    await writeSafely(file, toJson({ ...(await readJson(file)), title: title.trim() }))
+    recorded.title = title.trim()
+  }
+
+  /** Removes a step from the plan, as the user asked in the panel. The agent hears of it as a message. */
+  async removeStep(step: string) {
+    const op: Operation = { op: 'removeStep', step }
+    const known = this.operations.length
+    await this.replay([...this.operations, op], known)
+    const changes = [describeChange(op, this.result.applied[known]!)]
+    this.messages.push({ id: this.messages.length + 1, from: 'user', text: `I removed step ${step}.`, annotations: [], changes, answered: false })
+    await this.write()
   }
 
   async addMessage(text: string, annotations: Annotation[]) {
@@ -228,9 +266,8 @@ export class Plan {
     // Without a design system, there is nothing to check against.
     await this.validate().catch(() => (this.check = null))
     const catalog = await this.catalog().catch(() => null)
-    const files = { 'plan.html': await planHtml(this), 'spec.md': specMd(this, notes, catalog) }
-    for (const [name, text] of Object.entries(files)) await writeSafely(join(this.dir, name), text)
-    return Object.keys(files).map((name) => join(this.dir, name))
+    await writeSafely(join(this.dir, 'plan.html'), await planHtml(this, notes, catalog))
+    return [join(this.dir, 'plan.html'), join(this.dir, 'changes.json')]
   }
 
   state(agent: PlanState['agent']): PlanState {
@@ -250,8 +287,10 @@ export class Plan {
 }
 
 /** Why the step was recorded. */
-export function reasonFor({ kind, element }: Interaction) {
-  if (element) return `After ${element.type} "${element.name}"`
+export function reasonFor(interaction: Interaction) {
+  const { kind, element } = interaction
+  if (kind === 'snap') return element ? `Snapshot over ${element.type} "${element.name}"` : 'Snapshot'
+  if (element) return `After ${stepLabel(interaction)}`
   return kind === 'start' ? 'Start of the flow' : 'Snapshot'
 }
 
