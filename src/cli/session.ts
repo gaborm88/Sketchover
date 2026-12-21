@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { type BrowserContext, chromium, type Frame, type Page } from 'playwright'
 import { bundle, type Capture, Capturer, stepLabel, writeStep } from '../capture/capture.ts'
 import type { BarState, Interaction, Message } from '../capture/types.ts'
+import { Plan } from '../plan/plan.ts'
+import { PlanServer } from '../plan/server.ts'
 import { readConfig } from './config.ts'
 
 export type Options = {
@@ -38,6 +40,8 @@ export class Session {
   private typingCapture: { page: Page; capture: Capture } | null = null
   /** Hover steps that the page has yet to keep or drop. */
   private hovers = new Map<string, (keep: boolean) => void>()
+  /** Resolves when the plan opened from the bar has closed. */
+  private planClosed: Promise<void> = Promise.resolve()
 
   private constructor(options: Options) {
     this.options = options
@@ -73,6 +77,7 @@ export class Session {
     clearTimeout(this.typingTimer)
     await this.queue
     await this.capturer.close()
+    await this.planClosed
     return this.recording?.steps.length ? this.finish('untitled') : null
   }
 
@@ -101,7 +106,7 @@ export class Session {
     } else if (message.type === 'save' && mode === 'naming') {
       await this.show({ mode: 'saving', status: 'Saving…' })
       await this.queue
-      await this.save(message.name)
+      await this.save(message.name, message.plan === true)
     }
     return this.state
   }
@@ -177,13 +182,36 @@ export class Session {
     }, TYPING_PAUSE_MS)
   }
 
-  private async save(name: string) {
+  private async save(name: string, plan: boolean) {
+    let flow: string | null
     try {
-      const flow = await this.finish(name)
-      await this.show({ mode: 'idle', status: flow ? `Saved flow "${flow}"` : 'Nothing was recorded' })
+      flow = await this.finish(name)
     } catch (error) {
-      await this.show({ mode: 'naming', status: `Saving failed: ${(error as Error).message}`, failed: true })
+      return this.show({ mode: 'naming', status: `Saving failed: ${(error as Error).message}`, failed: true })
     }
+    if (!flow || !plan) return this.show({ mode: 'idle', status: flow ? `Saved flow "${flow}"` : 'Nothing was recorded' })
+    try {
+      await this.openPlan(flow)
+      await this.show({ mode: 'idle', status: `Saved flow "${flow}". Its plan is open in a new tab: ask your agent to plan it with Sketchover.` })
+    } catch (error) {
+      await this.show({ mode: 'idle', status: `Saved flow "${flow}". The plan did not open: ${(error as Error).message}`, failed: true })
+    }
+  }
+
+  /** Opens a plan of the flow in a new tab, as "sketchover plan <flow>" would. The agent joins it with "sketchover poll". */
+  private async openPlan(flow: string) {
+    const plan = new Plan(this.options.cwd, flow, flow)
+    await plan.load()
+    const server = new PlanServer(plan, this.options.cwd)
+    await server.start()
+    const page = await this.context.newPage()
+    const closed = new Promise((resolve) => page.once('close', resolve))
+    this.planClosed = Promise.race([server.ended, closed]).then(async () => {
+      await server.close()
+      await page.close().catch(() => {})
+    })
+    // The hash keeps the recording bar out of the plan.
+    await page.goto(`${server.base}#${PLAN_HASH}`)
   }
 
   private async finish(name: string) {
@@ -218,6 +246,9 @@ export class Session {
     )
   }
 }
+
+/** Marks the plan's tab, which has no recording bar. */
+const PLAN_HASH = 'sketchover-plan'
 
 async function ignoreCaptures(cwd: string) {
   const file = join(cwd, '.gitignore')

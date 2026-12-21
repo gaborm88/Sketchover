@@ -13,7 +13,7 @@ If the project has a `sketchover.config.ts` with a `ds` section, it has a design
 
 ## The loop
 
-1. Start `npx sketchover plan <flow> --name <plan>` **in the background** and wait until it prints that the plan is open. It runs until the plan ends. The same name continues an earlier plan. If it says a plan is already open, use that one.
+1. Start `npx sketchover plan <flow> --name <plan>` **in the background** and wait until it prints that the plan is open. It runs until the plan ends. The same name continues an earlier plan. If it says a plan is already open, use that one: the user may have opened it from the recording bar with **Save and plan**. Then read `spec.template` in `sketchover.config.ts`, if there is one, before you write the notes.
 2. Read the flow before you propose anything: `flow.json` for the order of the steps, then `screenshot.png` and `dom.html` of each step in `steps/<NN>/`.
 3. Run `npx sketchover reply "<text>"` to say what you understood and what you suggest. Then wait for an answer.
 4. Run `npx sketchover poll --timeout 90`. It prints the messages once the user sends something. With `{"messages":[]}` nothing has come yet, so poll again. With `"ended":true` the plan is closed, so stop.

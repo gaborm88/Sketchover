@@ -48,7 +48,7 @@ function start() {
     if (!action) return
     // Stop at once, so that moving focus to the name field does not count as an interaction.
     if (action === 'stop') mode = 'naming'
-    void window.dmSend(action === 'save' ? { type: 'save', name: bar.flowName } : { type: action })
+    void window.dmSend(action === 'save' || action === 'plan' ? { type: 'save', name: bar.flowName, plan: action === 'plan' } : { type: action })
   }
 
   const record = (kind: Interaction['kind'], element: ElementInfo | null) => {
@@ -179,4 +179,5 @@ function fieldOf(node: Element) {
   return node
 }
 
-if (window === window.top) start()
+// The plan opened from the bar shares the browser, but not the bar.
+if (window === window.top && location.hash !== '#sketchover-plan') start()

@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs'
 import { chmod, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { PNG } from 'pngjs'
 import { DEV_URL, difference, measure, percent, PROD_URL, readStep, test } from './helpers.ts'
+import { run } from './plan-helpers.ts'
 
 test('C4 clicks, labels, keyboard changes and Snap', async ({ open }) => {
   const recorder = await open(`${DEV_URL}/delivery.html`)
@@ -131,6 +133,23 @@ test('C5 the bar follows into a new tab', async ({ open }) => {
   await tab.getByRole('checkbox').click()
   await expect(tab.locator('design-mode-bar').getByRole('status')).toHaveText('Recorded: checkbox "Leave it at the door" · step 3')
   measure('works in a new tab')
+})
+
+test('C5 Save and plan opens the plan in a new tab, for the agent to join', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  await recorder.record()
+  await recorder.button('Stop').click()
+  await recorder.bar.getByLabel('Flow name').fill('checkout')
+  const [tab] = await Promise.all([recorder.session.context.waitForEvent('page'), recorder.button('Save and plan').click()])
+  await expect(recorder.status).toHaveText(/^Saved flow "checkout"\. Its plan is open in a new tab/)
+  await expect(tab.locator('.strip button')).toHaveCount(1)
+  await expect(tab.locator('design-mode-bar')).toHaveCount(0)
+  const { code, stdout } = await run(recorder.project, ['poll', '--timeout', '1']).done
+  expect(code).toBe(0)
+  expect(JSON.parse(stdout).messages).toEqual([])
+  await tab.close()
+  await expect.poll(() => existsSync(join(recorder.project, '.sketchover', 'session.json'))).toBe(false)
+  measure('plan tab joined by poll, closed with the tab')
 })
 
 test('C5 the bar can be used while a modal dialog is open', async ({ open }) => {

@@ -47,6 +47,8 @@ npx sketchover open http://localhost:5183
    To record what shows on hover, rest the pointer on it: a tooltip or menu that appears gives a step. **Snap (Alt+Shift+S)**, or **Option+Shift+S** on macOS, snaps the page as it is, with the element under the pointer, wherever the focus is.
 3. Press **Stop**, name the flow `checkout` and press **Save flow**. Then close the browser. The flow is saved in `.sketchover/flows/checkout/`.
 
+   Or press **Save and plan**: the plan of the flow opens in a new tab, and you can ask your agent to plan it with Sketchover. It joins that plan instead of opening one. Closing the tab, or the browser, ends the plan.
+
 Add the skill for your agent:
 
 ```sh

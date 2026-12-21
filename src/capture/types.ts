@@ -58,7 +58,8 @@ export type BarState = {
 
 export type Message =
   | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'stop' }
-  | { type: 'save'; name: string }
+  /** `plan` opens a plan of the saved flow in a new tab. */
+  | { type: 'save'; name: string; plan?: boolean }
   | { type: 'typed'; typed: Typed }
   /** `hover` names a hover step, which a later `hover` message keeps or drops. */
   | { type: 'interaction'; interaction: Interaction; typed: Typed; hover?: string }

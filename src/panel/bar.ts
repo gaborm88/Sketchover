@@ -23,7 +23,7 @@ const CSS_TEXT = `
   .mask { position: fixed; background: #8a8d96; }
 `
 const SNAP_KEYS = navigator.platform.startsWith('Mac') ? 'Option+Shift+S' : 'Alt+Shift+S'
-type Action = 'record' | 'accept' | 'cancel' | 'snap' | 'stop' | 'save'
+type Action = 'record' | 'accept' | 'cancel' | 'snap' | 'stop' | 'save' | 'plan'
 
 export class Bar {
   private host = document.createElement(BAR_TAG)
@@ -91,7 +91,7 @@ export class Bar {
     }
     if (mode === 'consent') this.controls.replaceChildren(button('accept', 'Accept and record', true), button('cancel', 'Cancel'))
     else if (mode === 'naming' || mode === 'saving') {
-      this.controls.replaceChildren(this.name, button('save', 'Save flow', true, mode === 'saving'))
+      this.controls.replaceChildren(this.name, button('save', 'Save flow', true, mode === 'saving'), button('plan', 'Save and plan', false, mode === 'saving'))
       if (mode === 'naming') this.name.focus()
     } else {
       const recording = mode === 'recording'
