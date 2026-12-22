@@ -76,6 +76,85 @@ test('C10 links and forms in the frame do nothing', async ({ plan }) => {
   expect(page.context().pages()).toHaveLength(1)
 })
 
+test('C10 keys and side by side', async ({ plan }) => {
+  const { page } = plan
+  const current = page.locator('.strip [aria-current=step]')
+  const [original, planned] = [page.locator('iframe[title=Original]'), page.locator('iframe[title=Plan]')]
+  await plan.apply({ op: 'setText', step: '05', target: await plan.idOf('05', 'main > h1'), text: 'Where to?' })
+  await plan.show('04', 'plan')
+  await page.keyboard.press('ArrowRight')
+  await expect(current).toContainText('05')
+  await page.keyboard.press('o')
+  await expect(original).toBeVisible()
+  await expect(planned).toBeHidden()
+  // In a field, the keys are for typing.
+  await page.getByLabel('Message').focus()
+  await page.keyboard.type('o')
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.getByLabel('Message')).toHaveValue('o')
+  await expect(current).toContainText('05')
+  await page.getByLabel('Message').fill('')
+
+  await page.getByRole('button', { name: 'Side by side' }).click()
+  await expect(page.frameLocator('iframe[title=Plan]').getByText('Where to?')).toBeVisible()
+  const [left, right] = [(await original.boundingBox())!, (await planned.boundingBox())!]
+  expect(left.width).toBeCloseTo(right.width)
+  expect(right.x).toBeGreaterThan(left.x + left.width)
+  // Each side is annotated as its own view, with the mark on the element.
+  for (const [i, title] of ['Original', 'Plan'].entries()) {
+    const box = (await page.frameLocator(`iframe[title=${title}]`).getByText('Express delivery').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const mark = (await page.locator('.mark', { has: page.locator('b') }).nth(i).boundingBox())!
+    expect(Math.abs(mark.x - box.x)).toBeLessThan(3)
+    expect(Math.abs(mark.y - box.y)).toBeLessThan(3)
+  }
+  await page.getByLabel('Message').fill('Compare')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.locator('.chat')).toContainText('Compare')
+  const { messages } = JSON.parse((await plan.dm('poll')).stdout)
+  expect(messages[0].annotations.map(({ view }: { view: string }) => view)).toEqual(['original', 'plan'])
+  expect(messages[0].annotations[0].box).toEqual(messages[0].annotations[1].box)
+
+  await plan.apply({ op: 'removeStep', step: '05' })
+  await expect(original).toBeVisible()
+  await expect(planned).toBeHidden()
+  await expect(page.locator('.removed')).toBeVisible()
+  measure('arrow keys, O and side by side')
+})
+
+test('C11 a line in the chat shows what it is about', async ({ plan }) => {
+  const { page } = plan
+  await sendAnnotations(plan, 'Drop the map')
+  const canvas = await plan.idOf('05', 'canvas')
+  await plan.apply(
+    { op: 'remove', step: '05', target: canvas },
+    { op: 'setText', step: '07', target: await plan.idOf('07', 'button'), text: 'Continue' },
+  )
+  const at = (selector: string, title: string) => expect(async () => {
+    const [spot, box] = [(await page.locator('.spot').boundingBox())!, (await page.frameLocator(`iframe[title=${title}]`).locator(selector).first().boundingBox())!]
+    expect(Math.abs(spot.x - box.x)).toBeLessThan(3)
+    expect(Math.abs(spot.y - box.y)).toBeLessThan(3)
+  }).toPass({ timeout: 10_000 })
+  const chat = page.locator('.chat')
+  await chat.getByRole('button', { name: 'Changed the text' }).click()
+  await expect(page.locator('.strip [aria-current=step]')).toContainText('07')
+  await expect(page.locator('.spot')).toBeVisible()
+  await at('button', 'Plan')
+  // What is gone from the plan is shown in the original.
+  await chat.getByRole('button', { name: 'Removed canvas' }).click()
+  await expect(page.locator('.strip [aria-current=step]')).toContainText('05')
+  await expect(page.locator('iframe[title=Original]')).toBeVisible()
+  await expect(page.locator('.spot')).toBeVisible()
+  await at('canvas', 'Original')
+  await chat.getByRole('button', { name: 'Express delivery' }).click()
+  await expect(page.locator('iframe[title=Plan]')).toBeVisible()
+  await expect(page.locator('.spot')).toBeVisible()
+  await at('fieldset label:nth-of-type(2) span', 'Plan')
+  await page.locator('.strip button').first().click()
+  await expect(page.locator('.spot')).toHaveCount(0)
+  measure('annotations and changes shown on their step')
+})
+
 test('C11 a message reaches the agent and the reply reaches the panel', async ({ plan }) => {
   const { page, project } = plan
   const agent = page.locator('.agent')
@@ -207,6 +286,52 @@ test('C12 every operation changes the plan and not the original', async ({ plan 
   for (const step of STEPS) expect.soft(compare((await plan.look(step, 'original')).image, originals.get(step)!), `original of step ${step}`).toBe(0)
   expect(await hashOf(plan.flowDir)).toBe(before)
   measure(`${changes.length} operations, originals unchanged`)
+})
+
+test('C12 undo takes back the last change, by the user or the agent', async ({ plan }) => {
+  const { page } = plan
+  const title = await plan.idOf('05', 'main > h1')
+  const heading = page.frameLocator('iframe[title=Plan]').locator('main > h1')
+  const recorded = (await plan.look('05', 'plan')).text
+  const operations = async () => JSON.parse(await readFile(join(plan.planDir, 'changes.json'), 'utf8')).operations.length
+  await plan.apply({ op: 'setText', step: '05', target: title, text: 'First' })
+  await plan.apply({ op: 'setText', step: '05', target: title, text: 'Second' }, { op: 'remove', step: '04', target: await plan.idOf('04', 'canvas') })
+  await expect(heading).toHaveText('Second')
+
+  const waiting = run(plan.project, ['poll'])
+  await expect(page.locator('.agent')).toContainText('waiting')
+  await page.getByRole('button', { name: 'Undo these 2 changes' }).click()
+  await expect(heading).toHaveText('First')
+  const { messages, steps } = JSON.parse((await waiting.done).stdout)
+  expect(messages).toMatchObject([{ text: expect.stringMatching(/^I took back: .*"Second"; Removed canvas/) }])
+  expect(steps.find(({ step }: { step: string }) => step === '04').plan).toBe(null)
+  expect(existsSync(join(plan.planDir, 'steps/04'))).toBe(false)
+  expect(await operations()).toBe(1)
+
+  // The same number of operations as before the undo, but another text.
+  await plan.apply({ op: 'setText', step: '05', target: title, text: 'Third' })
+  await expect(heading).toHaveText('Third')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Remove step' }).click()
+  const strip = page.locator('.strip button', { hasText: '05 ' })
+  await expect(strip).toContainText('Removed')
+  const undone = await plan.dm('undo')
+  expect(JSON.parse(undone.stdout).undone).toEqual(['Removed step 05 from the flow'])
+  await expect(strip).toContainText('Changed')
+  await plan.dm('undo')
+  await plan.dm('undo')
+  await expect(strip).toContainText('As recorded')
+  expect((await plan.look('05', 'plan')).text).toBe(recorded)
+  expect(await operations()).toBe(0)
+  const none = await plan.dm('undo')
+  expect(none.code).toBe(1)
+  expect(none.stderr).toContain('There is no change to undo')
+
+  // It stays undone when the plan is opened again.
+  await plan.stop()
+  await plan.start()
+  await expect(page.locator('.undo')).toHaveCount(0)
+  measure('one reply at a time, from the panel and the command')
 })
 
 test('C12 one bad operation changes nothing', async ({ plan }) => {

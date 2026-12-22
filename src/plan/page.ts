@@ -25,11 +25,17 @@ const CSS_TEXT = `
   .views button[aria-pressed=true] { background: #454853; color: #fff; }
   .stage { grid-row: 2; position: relative; margin: 0 16px; overflow: hidden; }
   .step { position: absolute; transform-origin: 0 0; background: #fff; }
-  .step iframe, .cover { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .split .step { background: none; }
+  .step iframe { position: absolute; top: 0; height: 100%; border: 0; background: #fff; }
+  .cover { position: absolute; inset: 0; }
   .cover { cursor: crosshair; touch-action: none; }
   .mark { position: absolute; pointer-events: none; border: 2px solid #2f6fed; background: rgb(47 111 237 / .12); }
   .mark b { position: absolute; left: -2px; bottom: 100%; min-width: 22px; padding: 2px 6px; background: #2f6fed; color: #fff; text-align: center; }
+  .spot { border-color: #e08a00; background: rgb(224 138 0 / .15); }
+  .captions { position: absolute; left: 0; right: 0; padding-top: 6px; display: flex; color: #b4b7c2; }
+  .captions span { flex: 1; text-align: center; }
   .removed { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; color: #d6d8df; }
+  .split .removed { left: 50%; }
   .strip { grid-row: 3; display: flex; gap: 10px; margin: 0; padding: 12px 16px; overflow-x: auto; list-style: none; }
   .strip button { display: block; width: 132px; padding: 5px; background: #17181c; text-align: left; font-weight: 400; }
   .strip button[aria-current=step] { box-shadow: 0 0 0 2px #8ab4ff; }
@@ -50,6 +56,10 @@ const CSS_TEXT = `
   .message h2 { margin: 0 0 2px; font-size: 12px; color: #b4b7c2; }
   .message p { margin: 0; white-space: pre-wrap; }
   .message ul { margin: 6px 0 0; padding-left: 18px; color: #b4b7c2; }
+  .message li button { padding: 0; vertical-align: top; line-height: inherit; background: none; font: inherit; text-align: left; text-decoration: underline; }
+  .message li button:hover { color: #fff; }
+  .undone li { text-decoration: line-through; }
+  .undo { margin-top: 8px; }
   form { padding: 12px 16px 16px; border-top: 1px solid #33353d; }
   .pending { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .pending:empty { display: none; }
@@ -69,6 +79,9 @@ type View = (typeof VIEWS)[number]
 /** A drag shorter than this is a click. */
 const MIN_DRAG = 5
 const MAX_TEXT = 200
+/** Between the original and the plan when they are side by side. */
+const GAP = 24
+const CAPTION_HEIGHT = 28
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const el = document.createElement(tag)
@@ -90,6 +103,7 @@ const cover = make('div', 'cover')
 const marks = make('div')
 const hover = make('div', 'mark')
 const removed = make('div', 'removed', 'This step is removed in the plan.')
+const captions = make('div', 'captions')
 const strip = make('ol', 'strip')
 const agent = make('div', 'agent')
 const check = make('section', 'check')
@@ -111,7 +125,10 @@ const frames = Object.fromEntries(
       const { scrollX, scrollY } = frame.contentWindow!
       starts[name] = { x: scrollX, y: scrollY }
       frame.contentWindow!.addEventListener('scroll', () => renderMarks())
+      showSpot()
       renderMarks()
+      // A font that arrives after the load moves the elements.
+      void frame.contentDocument!.fonts.ready.then(renderMarks)
     }
     return [name, frame]
   }),
@@ -121,15 +138,23 @@ const starts = { original: { x: 0, y: 0 }, plan: { x: 0, y: 0 } }
 
 let state: PlanState | null = null
 let current = ''
+/** The view that is shown or, side by side, the one the pointer was on last. */
 let view: View = 'plan'
+let split = false
+/** What was clicked in the chat. It is marked until another step or view is shown. */
+let spot: { view: View; element: string | null; area?: Rect } | null = null
 let pending: Annotation[] = []
 let dragStart: { x: number; y: number } | null = null
 
 const stepNow = () => state?.steps.find(({ step }) => step === current)
 
-function scrolled() {
-  const { scrollX, scrollY } = frames[view].contentWindow!
-  return { x: scrollX - starts[view].x, y: scrollY - starts[view].y }
+const visibleViews = () => VIEWS.filter((name) => frames[name].style.visibility === 'visible')
+/** Where a view starts in the step box. */
+const leftOf = (name: View) => (split && name === 'plan' ? stepNow()!.viewport.width + GAP : 0)
+
+function scrolled(name = view) {
+  const { scrollX, scrollY } = frames[name].contentWindow!
+  return { x: scrollX - starts[name].x, y: scrollY - starts[name].y }
 }
 
 function elementAt(x: number, y: number) {
@@ -143,6 +168,36 @@ function elementAt(x: number, y: number) {
 }
 
 const parentOf = (el: Element) => el.parentElement ?? ((el.getRootNode() as ShadowRoot).host as Element | undefined) ?? null
+
+function byId(root: Document | ShadowRoot, id: string): Element | null {
+  const found = root.querySelector(`[data-dm-id="${CSS.escape(id)}"]`)
+  if (found) return found
+  for (const { shadowRoot } of root.querySelectorAll('*')) {
+    const inner = shadowRoot && byId(shadowRoot, id)
+    if (inner) return inner
+  }
+  return null
+}
+
+const spotElement = (name: View) => (spot?.element ? byId(frames[name].contentDocument!, spot.element) : null)
+
+/** Scrolls to what was clicked in the chat, once both views have loaded. */
+function showSpot() {
+  const loaded = ({ contentDocument, src }: HTMLIFrameElement) => contentDocument?.readyState === 'complete' && contentDocument.URL === src
+  if (!spot || !VIEWS.every((name) => loaded(frames[name]))) return
+  // What the plan removed is only in the original.
+  if (spot.view === 'plan' && !spot.area && !spotElement('plan') && spotElement('original')) {
+    spot.view = view = 'original'
+    renderStep()
+  }
+  if (spot.area) {
+    const { innerWidth, innerHeight } = frames[spot.view].contentWindow!
+    const { x, y, width, height } = spot.area
+    const start = starts[spot.view]
+    frames[spot.view].contentWindow!.scrollTo({ left: start.x + Math.min(0, x) + Math.max(0, x + width - innerWidth), top: start.y + y - (innerHeight - height) / 2, behavior: 'instant' })
+  } else spotElement(spot.view)?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  renderMarks()
+}
 
 function rectOf(a: { x: number; y: number }, b: { x: number; y: number }): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }
@@ -179,13 +234,20 @@ function placeMark(mark: HTMLElement, { x, y, width, height }: Rect) {
 
 function renderMarks() {
   marks.replaceChildren()
-  for (const [i, annotation] of pending.entries()) {
-    if (annotation.step !== current || annotation.view !== view) continue
-    const mark = make('div', 'mark')
-    mark.append(make('b', '', String(i + 1)))
-    const by = scrolled()
-    placeMark(mark, { ...annotation.box, x: annotation.box.x - by.x, y: annotation.box.y - by.y })
+  const add = (name: View, { x, y, width, height }: Rect, className = 'mark') => {
+    const mark = make('div', className)
+    placeMark(mark, { x: x + leftOf(name), y, width, height })
     marks.append(mark)
+    return mark
+  }
+  for (const name of visibleViews()) {
+    const by = scrolled(name)
+    const now = (box: Rect) => ({ ...box, x: box.x - by.x, y: box.y - by.y })
+    for (const [i, annotation] of pending.entries())
+      if (annotation.step === current && annotation.view === name) add(name, now(annotation.box)).append(make('b', '', String(i + 1)))
+    if (spot?.view !== name) continue
+    const box = spot.area ? now(spot.area) : spotElement(name)?.getBoundingClientRect()
+    if (box) add(name, box, 'mark spot')
   }
 }
 
@@ -209,9 +271,12 @@ function fit() {
   const step = stepNow()
   if (!step) return
   const { width, height } = step.viewport
-  const scale = Math.min(1, stage.clientWidth / width, stage.clientHeight / height)
-  const left = Math.max(0, Math.round((stage.clientWidth - width * scale) / 2))
-  Object.assign(stepBox.style, { width: `${width}px`, height: `${height}px`, left: `${left}px`, transform: `scale(${scale})` })
+  const full = split ? 2 * width + GAP : width
+  const scale = Math.min(1, stage.clientWidth / full, (stage.clientHeight - (split ? CAPTION_HEIGHT : 0)) / height)
+  const left = Math.max(0, Math.round((stage.clientWidth - full * scale) / 2))
+  for (const name of VIEWS) Object.assign(frames[name].style, { width: `${width}px`, left: `${leftOf(name)}px` })
+  captions.style.top = `${height * scale}px`
+  Object.assign(stepBox.style, { width: `${full}px`, height: `${height}px`, left: `${left}px`, transform: `scale(${scale})` })
 }
 
 function renderStep() {
@@ -222,32 +287,45 @@ function renderStep() {
   if (document.activeElement !== stepName) stepName.value = step.title
   stepDetail.textContent = step.detail
   removeStep.disabled = step.removed
-  for (const button of views.children) button.setAttribute('aria-pressed', String((button as HTMLButtonElement).value === view))
+  for (const button of views.children) button.setAttribute('aria-pressed', String((button as HTMLButtonElement).value === (split ? 'split' : view)))
+  const gone = step.removed && (split || view === 'plan')
   for (const name of VIEWS) {
-    const url = `${name}/steps/${current}/dom.html?${name === 'plan' ? step.version : 0}`
+    const url = `${name}/steps/${current}/dom.html?${name === 'plan' ? step.revision : 0}`
     if (frames[name].getAttribute('src') !== url) frames[name].src = url
-    frames[name].style.visibility = name === view ? 'visible' : 'hidden'
+    frames[name].style.visibility = (split ? !(gone && name === 'plan') : name === view) ? 'visible' : 'hidden'
   }
   hover.hidden = true
-  stepBox.hidden = step.removed && view === 'plan'
-  removed.hidden = !stepBox.hidden
+  stage.classList.toggle('split', split)
+  captions.hidden = !split
+  stepBox.hidden = gone && !split
+  removed.hidden = !gone
   fit()
   renderMarks()
 }
 
-function show(step: string, next: View) {
+function show(step: string, next: View, both = split) {
   current = step
   view = next
+  split = both
+  spot = null
   render()
+  strip.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+/** Shows what a line in the chat is about. */
+function goTo(step: string, next: View, element: string | null, area?: Rect) {
+  show(step, next)
+  spot = { view: next, element, area }
+  showSpot()
 }
 
 function renderStrip() {
   strip.replaceChildren(
-    ...state!.steps.map(({ step, title, removed, version }) => {
+    ...state!.steps.map(({ step, title, removed, version, revision }) => {
       const item = make('li')
       const button = make('button', removed ? 'gone' : '')
       const picture = make('img')
-      picture.src = `plan/steps/${step}/screenshot.png?${version}`
+      picture.src = `plan/steps/${step}/screenshot.png?${revision}`
       picture.alt = ''
       button.append(picture, make('span', '', `${step} ${title}`), make('span', '', removed ? 'Removed' : version ? 'Changed' : 'As recorded'))
       if (step === current) button.setAttribute('aria-current', 'step')
@@ -262,14 +340,37 @@ function renderChat() {
   agent.textContent = AGENT[state!.agent]
   agent.className = `agent ${state!.agent}`
   if (chat.childElementCount === state!.messages.length) return
+  const last = state!.messages.findLast(({ changes, undone }) => changes.length && !undone)
+  const line = (text: string, open?: () => void) => {
+    const item = make('li', '', open ? '' : text)
+    if (!open) return item
+    const button = make('button', '', text)
+    button.onclick = open
+    item.append(button)
+    return item
+  }
   chat.replaceChildren(
-    ...state!.messages.map(({ from, text, annotations, changes }) => {
-      const message = make('article', 'message')
+    ...state!.messages.map(({ id, from, text, annotations, changes, places, undone }) => {
+      const message = make('article', undone ? 'message undone' : 'message')
       message.append(make('h2', '', from === 'user' ? 'You' : 'Agent'), make('p', '', text))
-      const items = [...annotations.map((annotation, i) => `${i + 1} ${labelOf(annotation)}`), ...changes]
+      const items = [
+        ...annotations.map((annotation, i) => {
+          const { kind, step, view, elementId, box } = annotation
+          return line(`${i + 1} ${labelOf(annotation)}`, () => goTo(step, view, elementId, kind === 'area' ? box : undefined))
+        }),
+        ...changes.map((change, i) => {
+          const place = undone ? null : places?.[i]
+          return line(change, place ? () => goTo(place.step, 'plan', place.element) : undefined)
+        }),
+      ]
       const list = make('ul')
-      list.append(...items.map((item) => make('li', '', item)))
+      list.append(...items)
       if (items.length) message.append(list)
+      if (id === last?.id) {
+        const undo = make('button', 'undo', changes.length > 1 ? `Undo these ${changes.length} changes` : 'Undo this change')
+        undo.onclick = () => undoChanges(undo, id)
+        message.append(undo)
+      }
       return message
     }),
   )
@@ -308,6 +409,17 @@ async function post(path: string, body: unknown) {
   if (!response.ok) throw new Error((await response.json()).error)
 }
 
+async function undoChanges(button: HTMLButtonElement, id: number) {
+  button.disabled = true
+  try {
+    await post('undo', { id })
+    failure.textContent = ''
+  } catch (error) {
+    button.disabled = false
+    failure.textContent = `Nothing was undone. ${(error as Error).message}`
+  }
+}
+
 /** A name that is saved when the field loses focus or Enter is pressed. Escape puts the saved name back. */
 function nameField(field: HTMLInputElement, saved: () => string, save: (name: string) => Promise<void>) {
   field.onkeydown = (event) => {
@@ -344,7 +456,12 @@ async function sendMessage() {
   submit.disabled = false
 }
 
-const at = ({ offsetX: x, offsetY: y }: MouseEvent) => ({ x, y })
+/** Where the pointer is in its view. Side by side, that is the view under it, or the one where the drag started. */
+function at({ offsetX, offsetY }: MouseEvent) {
+  const { viewport, removed } = stepNow()!
+  if (split && !dragStart) view = offsetX > viewport.width && !removed ? 'plan' : 'original'
+  return { x: offsetX - leftOf(view), y: offsetY }
+}
 cover.onpointerdown = (event) => {
   if (event.button !== 0) return
   dragStart = at(event)
@@ -354,15 +471,16 @@ cover.onpointermove = (event) => {
   const point = at(event)
   const box = dragStart ? rectOf(dragStart, point) : elementAt(point.x, point.y)?.getBoundingClientRect()
   hover.hidden = !box
-  if (box) placeMark(hover, box)
+  if (box) placeMark(hover, { x: box.x + leftOf(view), y: box.y, width: box.width, height: box.height })
 }
 cover.onpointerup = (event) => {
   if (!dragStart) return
-  const area = rectOf(dragStart, at(event))
+  const point = at(event)
+  const area = rectOf(dragStart, point)
   dragStart = null
   hover.hidden = true
   const dragged = Math.max(area.width, area.height) >= MIN_DRAG
-  annotate(dragged ? 'area' : 'element', dragged ? area : { ...at(event), width: 0, height: 0 })
+  annotate(dragged ? 'area' : 'element', dragged ? area : { ...point, width: 0, height: 0 })
 }
 cover.onpointerleave = () => (hover.hidden = !dragStart)
 cover.onwheel = (event) => {
@@ -370,7 +488,8 @@ cover.onwheel = (event) => {
   let el = elementAt(x, y)
   const scrolls = (el: Element) => el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)
   while (el && !scrolls(el)) el = parentOf(el)
-  ;(el ?? frames[view].contentWindow!).scrollBy(event.deltaX, event.deltaY)
+  // Side by side, both pages scroll together.
+  for (const target of el ? [el] : visibleViews().map((name) => frames[name].contentWindow!)) target.scrollBy(event.deltaX, event.deltaY)
   hover.hidden = true
 }
 
@@ -378,10 +497,25 @@ views.append(
   ...VIEWS.map((name) => {
     const button = make('button', '', name === 'plan' ? 'Plan' : 'Original')
     button.value = name
-    button.onclick = () => show(current, name)
+    button.onclick = () => show(current, name, false)
     return button
   }),
 )
+const sideBySide = make('button', '', 'Side by side')
+sideBySide.value = 'split'
+sideBySide.onclick = () => show(current, view, true)
+views.append(sideBySide)
+views.title = 'Press O to switch between the original and the plan'
+document.addEventListener('keydown', (event) => {
+  const { key, target, ctrlKey, metaKey, altKey, shiftKey } = event
+  if (!state || ctrlKey || metaKey || altKey || shiftKey || (target as Element).closest('input, textarea')) return
+  if (key.toLowerCase() === 'o') return show(current, !split && view === 'plan' ? 'original' : 'plan', false)
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[key]
+  const next = by && state.steps[state.steps.findIndex(({ step }) => step === current) + by]
+  if (!next) return
+  event.preventDefault()
+  show(next.step, view)
+})
 planName.setAttribute('aria-label', 'Plan name')
 planName.title = 'Rename the plan'
 stepName.title = 'Rename the step'
@@ -389,7 +523,7 @@ nameField(planName, () => state!.plan, (name) => post('rename', { name }))
 nameField(stepName, () => stepNow()!.title, (title) => post('renameStep', { step: current, title }))
 removeStep.onclick = async () => {
   const step = current
-  if (!confirm(`Remove step ${step} from the plan? It cannot come back.`)) return
+  if (!confirm(`Remove step ${step} from the plan? You can undo it in the chat.`)) return
   try {
     await post('removeStep', { step })
   } catch (error) {
@@ -418,7 +552,8 @@ const aside = make('aside')
 title.append(stepNumber, stepName, stepDetail)
 header.append(planName, title, removeStep, views)
 stepBox.append(frames.original, frames.plan, marks, hover, cover)
-stage.append(stepBox, removed)
+captions.append(make('span', '', 'Original'), make('span', '', 'Plan'))
+stage.append(stepBox, removed, captions)
 form.append(pendingList, failure, input, submit)
 aside.append(agent, check, chat, form)
 document.body.append(header, stage, strip, aside)
@@ -429,7 +564,10 @@ events.onmessage = ({ data }) => {
   const next = JSON.parse(data) as PlanState
   const versionOf = (other: PlanState | null) => other?.steps.find(({ step }) => step === current)?.version
   if (!state) current = next.steps[0]!.step
-  else if (versionOf(state) !== versionOf(next)) view = 'plan'
+  else if (versionOf(state) !== versionOf(next)) {
+    view = 'plan'
+    spot = null
+  }
   state = next
   submit.disabled = false
   render()

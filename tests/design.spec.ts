@@ -189,6 +189,18 @@ for (const { name, config, options, masked } of [
   })
 }
 
+test('C19 sketchover list shows flows and plans, and sketchover open uses app.url', async ({ plan }) => {
+  await plan.apply({ op: 'removeStep', step: '02' })
+  expect((await plan.dm('list')).stdout).toMatch(/^checkout: 9 steps, recorded \d{4}-\d\d-\d\d\n  plan redesign: 1 change\n$/)
+  const missing = await plan.dm('open')
+  expect(missing.code).toBe(1)
+  expect(missing.stderr).toContain('set app.url in sketchover.config.ts')
+  // Stops before a browser opens, and shows that the URL came from the config.
+  await writeFile(join(plan.project, 'sketchover.config.ts'), "export default { app: { url: 'nowhere' } }\n")
+  expect((await plan.dm('open')).stderr).toContain('"nowhere" is not a URL')
+  measure('listed, URL from the config')
+})
+
 test('C19 sketchover catalog and sketchover validate name the settings they miss', async ({ plan }) => {
   const missing = await run(plan.project, ['catalog']).done
   expect(missing.code).toBe(1)

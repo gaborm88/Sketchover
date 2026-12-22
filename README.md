@@ -42,7 +42,7 @@ npx sketchover open http://localhost:5183
 ```
 
 1. Chromium opens the app with a small bar at the bottom. Press **Record**, read the warning and press **Accept and record**. If you cannot see the bar, the window is taller than your screen: lower `capture.viewport` in `sketchover.config.ts` (see [Config](#config)).
-2. Click **Choose delivery**, pick **Express delivery**, click **Enter your details**, fill in the form and click **Review order**. The bar confirms every step.
+2. Click **Choose delivery**, pick **Express delivery**, click **Enter your details**, fill in the form and click **Review order**. The bar confirms every step. **Undo step** removes the last one.
 
    To record what shows on hover, rest the pointer on it: a tooltip or menu that appears gives a step. **Snap (Alt+Shift+S)**, or **Option+Shift+S** on macOS, snaps the page as it is, with the element under the pointer, wherever the focus is.
 3. Press **Stop**, name the flow `checkout` and press **Save flow**. Then close the browser. The flow is saved in `.sketchover/flows/checkout/`.
@@ -59,10 +59,10 @@ Start a new session of your agent in this folder and ask, for example: "Use Sket
 
 ## The plan window
 
-- **Header.** On the left is the plan's name, then the number and name of the step you look at. Click a name to change it, and press Enter. Escape keeps the old name. **Remove step** takes the step out of the plan, and **Original** and **Plan** switch between the step as recorded and as planned.
+- **Header.** On the left is the plan's name, then the number and name of the step you look at. Click a name to change it, and press Enter. Escape keeps the old name. **Remove step** takes the step out of the plan, and **Original** and **Plan** switch between the step as recorded and as planned; the O key does too. **Side by side** shows both, and they scroll together.
 - **Stage.** The step itself. Click an element to point at it, or drag over an area. Each becomes a numbered mark, listed above the message box. The wheel scrolls the step.
-- **Strip.** All steps, with their state: *As recorded*, *Changed* or *Removed*. Click one to show it.
-- **Chat.** Write what you want and press **Send**, or Enter. Shift+Enter starts a new line. The top of the panel says whether the agent is listening, working, or away. A message sent while it is away waits for it.
+- **Strip.** All steps, with their state: *As recorded*, *Changed* or *Removed*. Click one to show it, or use the left and right arrow keys.
+- **Chat.** Write what you want and press **Send**, or Enter. Shift+Enter starts a new line. The top of the panel says whether the agent is listening, working, or away. A message sent while it is away waits for it. Click a mark or a change in the chat to see it on its step. The last change has an **Undo** button; press it again to go further back. The agent gets a message about what you took back.
 
 ## Names
 
@@ -72,7 +72,7 @@ Start a new session of your agent in this folder and ask, for example: "Use Sket
 | Plan | `--name` when the plan opens. Without it, the plan has the flow's name. One flow can have many plans, and opening a plan by its name again continues it. | Edit the name in the plan window. Its folder in `.sketchover/plans/` moves with it. |
 | Step | The page's title when it was recorded, so several steps can share a name. | Edit the name in the plan window. It is saved in the flow, so every plan of that flow shows it, in the strip and in `plan.html`. |
 
-**Remove step** removes a step from the plan, not from the flow. The recording keeps it, and a removed step cannot come back in that plan. The agent gets a message that you removed it.
+**Remove step** removes a step from the plan, not from the flow. The recording keeps it, and **Undo** in the chat brings it back. The agent gets a message that you removed it.
 
 ## What is saved
 
@@ -114,16 +114,18 @@ The first `open` adds `.sketchover/` to your `.gitignore`. Captures can hold cus
 
 | Command | What it does |
 | --- | --- |
-| `sketchover open <url> [--no-mask-inputs]` | Opens the app with the recording bar. Close the browser to finish. |
+| `sketchover open [<url>] [--no-mask-inputs]` | Opens the app with the recording bar, by default at `app.url` of the config. Close the browser to finish. |
+| `sketchover list` | Lists the recorded flows and their plans. |
 | `sketchover catalog [--rebuild]` | Writes the design system's components to `.sketchover/catalog.json`. |
 | `sketchover plan <flow> [--name <plan>]` | Opens a flow to plan changes, or continues the plan with that name. Runs until the window is closed. |
 | `sketchover poll [--timeout <seconds>]` | Waits for the user's messages, at most 240 seconds. |
 | `sketchover reply <text> [--ops <file>]` | Answers the user and applies the operations in a JSON file. |
+| `sketchover undo` | Takes back the last change of the plan: all operations of one reply, or a removed step. |
 | `sketchover validate` | Checks the plan against the design system. |
 | `sketchover save [--notes <file>]` | Writes `plan.html`, which starts with the spec, and `changes.json`. |
 | `sketchover end` | Closes the plan. |
 
-You run `open` and, when the design system changes, `catalog`. The agent runs the rest, as the skill tells it.
+You run `open`, `list` and, when the design system changes, `catalog`. The agent runs the rest, as the skill tells it.
 
 ## Config
 
@@ -141,7 +143,7 @@ export default {
 
 | Key | Meaning |
 | --- | --- |
-| `app.url` | Where your app runs. For your reference: commands take the URL as an argument. |
+| `app.url` | Where your app runs. `sketchover open` uses it when you give no URL. |
 | `ds.package` | The design system's package folder, relative to the project. It must be in a git repository. |
 | `ds.entry` | The file that exports the components, relative to `ds.package`. |
 | `ds.tokens` | The CSS file with the design tokens as custom properties, relative to `ds.package`. |

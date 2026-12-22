@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -93,6 +93,8 @@ export class Session {
       await this.show({ mode: 'idle', status: 'Ready to record' })
     } else if (message.type === 'snap' && mode === 'recording') {
       this.addStep(page, { kind: 'snap', element: null })
+    } else if (message.type === 'undo' && mode === 'recording') {
+      this.undoStep()
     } else if (message.type === 'interaction' && mode === 'recording') {
       Object.assign(this.capturer.typed, message.typed)
       this.addStep(page, message.interaction, message.hover ? this.verdict(page, message.hover) : undefined)
@@ -165,6 +167,22 @@ export class Session {
         if (keep && !(await keep)) return
         const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0]!
         await this.show({ status: `Capture failed: ${label}. ${redact(reason)}`, failed: true })
+      }
+    })
+  }
+
+  /** Removes the last step, once the steps before the press are written. The starting state stays. */
+  private undoStep() {
+    const { steps, dir } = this.recording!
+    this.queue = this.queue.then(async () => {
+      const last = steps.at(-1)
+      if (!last || last.interaction.kind === 'start') return this.show({ status: 'There is no step to undo' })
+      try {
+        await rm(join(dir, 'steps', last.step), { recursive: true })
+        steps.pop()
+        await this.show({ status: `Removed: ${stepLabel(last.interaction)} · ${steps.length} left` })
+      } catch (error) {
+        await this.show({ status: `The step was not removed. ${(error as Error).message}`, failed: true })
       }
     })
   }

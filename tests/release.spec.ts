@@ -26,7 +26,7 @@ test('C27 the packed package installs into an empty project and runs from there'
   await writeFile(join(project, 'package.json'), '{ "name": "app", "private": true }\n')
   npm(project, 'install', '--no-audit', '--no-fund', '--prefer-offline', join(dir, packed.filename))
   const bin = join(project, 'node_modules/.bin/sketchover')
-  expect((await run(project, [], { bin }).done).stderr).toContain('sketchover open <url>')
+  expect((await run(project, [], { bin }).done).stderr).toContain('sketchover open [<url>]')
 
   // Recording needs a person at the browser, so the test drives the installed copy's recorder itself.
   const { Session } = await import(pathToFileURL(join(project, 'node_modules/sketchover/dist/cli/session.js')).href)

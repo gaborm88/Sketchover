@@ -123,6 +123,31 @@ test('C5 the bar survives navigation and stays out of the way', async ({ open, v
   measure(`${withBar.length} elements unmoved, bar in screenshot ${percent(pixels)}`)
 })
 
+test('C5 Undo step removes the last step, but not the starting state', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/delivery.html`)
+  const { page, button, status } = recorder
+  await recorder.record()
+  await page.getByText('Express delivery').click()
+  await recorder.confirmed('radio "Express delivery"')
+  await page.getByRole('checkbox').click()
+  await expect(status).toHaveText('Recorded: checkbox "Leave it at the door" · step 3')
+  await button('Undo step').click()
+  await expect(status).toHaveText('Removed: checkbox "Leave it at the door" · 2 left')
+  // The next step takes the number that became free.
+  await page.getByRole('radio', { name: 'Standard delivery' }).click()
+  await recorder.confirmed('radio "Standard delivery"')
+  await button('Undo step').click()
+  await expect(status).toHaveText(/ · 2 left$/)
+  await button('Undo step').click()
+  await expect(status).toHaveText(/ · 1 left$/)
+  await button('Undo step').click()
+  await expect(status).toHaveText('There is no step to undo')
+  const flow = await recorder.save('checkout')
+  expect(JSON.parse(await readFile(join(flow, 'flow.json'), 'utf8')).steps).toMatchObject([{ step: '01', interaction: { kind: 'start' } }])
+  expect(await readdir(join(flow, 'steps'))).toEqual(['01'])
+  measure('steps undone down to the start')
+})
+
 test('C5 the bar follows into a new tab', async ({ open }) => {
   const recorder = await open(`${DEV_URL}/`)
   await recorder.record()

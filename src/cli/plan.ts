@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { Plan } from '../plan/plan.ts'
 import { openSession, PlanServer } from '../plan/server.ts'
@@ -22,6 +23,25 @@ export async function openPlan(cwd: string, flow: string, name: string) {
   await Promise.race([server.ended, stopped, new Promise((resolve) => page.once('close', resolve))])
   await server.close()
   await browser.close()
+}
+
+/** The recorded flows, each with its plans, as text. */
+export async function listFlows(cwd: string) {
+  const read = async (folder: 'flows' | 'plans', file: string) => {
+    const dir = join(cwd, '.sketchover', folder)
+    const names = (await readdir(dir).catch(() => [])).sort()
+    const found = await Promise.all(names.map(async (name) => ({ name, text: await readFile(join(dir, name, file), 'utf8').catch(() => null) })))
+    return found.flatMap(({ name, text }) => (text === null ? [] : [{ folder: name, saved: JSON.parse(text) }]))
+  }
+  const [flows, plans] = [await read('flows', 'flow.json'), await read('plans', 'changes.json')]
+  if (!flows.length) return 'There are no flows yet. Record one with "sketchover open <url>".'
+  const count = ({ length }: unknown[], noun: string) => `${length} ${noun}${length === 1 ? '' : 's'}`
+  return flows
+    .flatMap(({ folder, saved }) => [
+      `${folder}: ${count(saved.steps, 'step')}, recorded ${saved.recordedAt.slice(0, 10)}`,
+      ...plans.filter((plan) => plan.saved.flow === folder).map((plan) => `  plan ${plan.folder}: ${count(plan.saved.operations, 'change')}`),
+    ])
+    .join('\n')
 }
 
 /** Asks the open session. */

@@ -140,6 +140,12 @@ export class PlanServer {
         for (const poll of this.polls) this.handOut(poll)
         return {}
       },
+      // The page says which message it undoes; "sketchover undo" does not.
+      undo: async () => {
+        const result = await this.plan.undo(body.id === undefined ? 'agent' : 'user', body.id)
+        if (this.plan.messages.some(({ answered }) => !answered)) for (const poll of this.polls) this.handOut(poll)
+        return result
+      },
       save: async () => ({ files: await this.plan.save(String(body.notes)) }),
       validate: () => this.plan.validate(),
     }[path]

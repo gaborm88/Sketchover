@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
 import { bundle, stepLabel } from '../capture/capture.ts'
@@ -9,7 +9,7 @@ import { CONFIG_FILE, type Config, dsOf, readConfig } from '../cli/config.ts'
 import { slugOf } from '../cli/session.ts'
 import { describeChange } from './changes.ts'
 import { planHtml } from './save.ts'
-import type { Annotation, ChatMessage, Operation, PlanState, Problem, Replay, Report } from './types.ts'
+import type { Annotation, Applied, ChatMessage, Operation, Place, PlanState, Problem, Replay, Report } from './types.ts'
 
 export type RecordedStep = {
   step: string
@@ -29,6 +29,7 @@ export class Plan {
   messages: ChatMessage[] = []
   operations: Operation[] = []
   result: Replay = { steps: [], applied: [] }
+  private revisions = new Map<string, number>()
   /** The last design system check. */
   check: Report | null = null
   private config: Config = {}
@@ -144,9 +145,27 @@ export class Plan {
     const op: Operation = { op: 'removeStep', step }
     const known = this.operations.length
     await this.replay([...this.operations, op], known)
-    const changes = [describeChange(op, this.result.applied[known]!)]
-    this.messages.push({ id: this.messages.length + 1, from: 'user', text: `I removed step ${step}.`, annotations: [], changes, answered: false })
+    const applied = this.result.applied[known]!
+    const [changes, places] = [[describeChange(op, applied)], [placeOf(op, applied)]]
+    this.messages.push({ id: this.messages.length + 1, from: 'user', text: `I removed step ${step}.`, annotations: [], changes, places, answered: false })
     await this.write()
+  }
+
+  /**
+   * Takes back the changes of the last message that has any. The user names that message, because the agent may have
+   * changed more in the meantime.
+   */
+  async undo(from: ChatMessage['from'], id?: number) {
+    const last = this.messages.findLast(({ changes, undone }) => changes.length && !undone)
+    if (!last) throw new Error('There is no change to undo')
+    if (id !== undefined && id !== last.id) throw new Error('The plan has changed since. Undo the last change first.')
+    const kept = this.operations.slice(0, -last.changes.length)
+    const changed = await this.replay(kept, kept.length)
+    last.undone = true
+    const text = `I took back: ${last.changes.join('; ')}`
+    this.messages.push({ id: this.messages.length + 1, from, text, annotations: [], changes: [], answered: from === 'agent' })
+    await this.write()
+    return { undone: last.changes, screenshots: changed.map((step) => ({ step, path: this.screenshotOf(step) })) }
   }
 
   async addMessage(text: string, annotations: Annotation[]) {
@@ -175,7 +194,8 @@ export class Plan {
     const applied = this.result.applied.slice(known)
     for (const message of this.messages) if (message.id <= answered) message.answered = true
     const changes = operations.map((op, i) => describeChange(op, applied[i]!))
-    this.messages.push({ id: this.messages.length + 1, from: 'agent', text, annotations: [], changes, answered: true })
+    const places = operations.map((op, i) => placeOf(op, applied[i]!))
+    this.messages.push({ id: this.messages.length + 1, from: 'agent', text, annotations: [], changes, places, answered: true })
     await this.write()
     return {
       changes: applied.map(({ steps, added }, i) => ({ change: changes[i], steps, ...(added && { added }) })),
@@ -199,10 +219,11 @@ export class Plan {
     const tokens = this.config.ds ? ((await readCatalog(this.cwd))?.tokens ?? null) : null
     const result = await this.run(operations, known, tokens)
     const before = this.result
-    const changed = result.steps.filter(({ step, html }) => html && html !== this.htmlOf(step)).map(({ step }) => step)
+    const changed = result.steps.filter(({ step, html }) => html !== (this.htmlOf(step) ?? null)).map(({ step }) => step)
     this.result = result
     try {
       for (const step of changed) {
+        if (!this.htmlOf(step)) continue
         const dir = join(this.dir, 'steps', step)
         await mkdir(dir, { recursive: true })
         await writeFile(join(dir, 'dom.html'), this.htmlOf(step)!)
@@ -211,6 +232,11 @@ export class Plan {
     } catch (error) {
       this.result = before
       throw error
+    }
+    for (const step of changed) {
+      this.revisions.set(step, (this.revisions.get(step) ?? 0) + 1)
+      // Undone: the step looks as recorded again.
+      if (!this.htmlOf(step)) await rm(join(this.dir, 'steps', step), { recursive: true, force: true })
     }
     this.operations = operations.map((op, i) => {
       const { rendered } = result.applied[i]!
@@ -279,12 +305,15 @@ export class Plan {
       steps: this.result.steps.map(({ step, removed }) => {
         const { title, viewport, interaction } = this.steps.find((other) => other.step === step)!
         const version = this.result.applied.filter(({ steps }) => steps.includes(step)).length
-        return { step, title, detail: reasonFor(interaction), viewport, removed, version }
+        return { step, title, detail: reasonFor(interaction), viewport, removed, version, revision: this.revisions.get(step) ?? 0 }
       }),
       check: this.check,
     }
   }
 }
+
+const placeOf = (op: Operation, { target, added }: Applied): Place | null =>
+  'step' in op ? { step: op.step, element: added ?? target?.id ?? null } : null
 
 /** Why the step was recorded. */
 export function reasonFor(interaction: Interaction) {

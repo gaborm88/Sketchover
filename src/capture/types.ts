@@ -57,7 +57,7 @@ export type BarState = {
 }
 
 export type Message =
-  | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'stop' }
+  | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'undo' | 'stop' }
   /** `plan` opens a plan of the saved flow in a new tab. */
   | { type: 'save'; name: string; plan?: boolean }
   | { type: 'typed'; typed: Typed }

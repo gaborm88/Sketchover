@@ -1,6 +1,6 @@
 import type { Rect } from '../capture/types.ts'
 
-type Place = 'before' | 'after' | 'into'
+type Position = 'before' | 'after' | 'into'
 /** What a component source became, so that replaying it needs no Storybook. */
 export type Rendered = { how: 'variant' | 'story' | 'placeholder'; import: string; html: string; css: string; fonts: string; block: boolean }
 /** A recorded element of any step, markup that becomes a new component, or a component of the design system. */
@@ -12,8 +12,8 @@ type Source =
 export type ElementOperation = { step: string; target: string; scope?: 'step' | 'flow' } & (
   | { op: 'setText'; text: string }
   | { op: 'remove' }
-  | { op: 'move'; position: Place; to: string }
-  | ({ op: 'insert'; position: Place } & Source)
+  | { op: 'move'; position: Position; to: string }
+  | ({ op: 'insert'; position: Position } & Source)
   | ({ op: 'replace' } & Source)
   | { op: 'setProps'; props: Record<string, unknown>; rendered?: Rendered }
 )
@@ -73,6 +73,9 @@ export type Annotation = {
   box: Rect
 }
 
+/** A step, and the element in it that changed. */
+export type Place = { step: string; element: string | null }
+
 export type ChatMessage = {
   id: number
   from: 'user' | 'agent'
@@ -80,6 +83,10 @@ export type ChatMessage = {
   annotations: Annotation[]
   /** Descriptions of the changes that came with an agent's message. */
   changes: string[]
+  /** Where each change is, to show it. Null for a change of every step. */
+  places?: (Place | null)[]
+  /** Set once the changes were taken back. */
+  undone?: boolean
   /** Set once the agent has replied to a user's message. */
   answered: boolean
 }
@@ -97,6 +104,8 @@ export type PlanState = {
     removed: boolean
     /** How many operations changed the step. */
     version: number
+    /** Counts how often its files changed while the plan is open, so that the page loads them again. */
+    revision: number
   }[]
   /** The last design system check, if there was one. */
   check: Report | null
