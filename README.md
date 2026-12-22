@@ -10,8 +10,8 @@ Sketchover records a flow in your real web app and lets you redesign it with you
 This uses the example app and design system in this repo, so you need Node 24 or later and git.
 
 ```sh
-git clone https://github.com/<owner>/sketchover.git
-cd sketchover
+git clone https://github.com/gaborm88/Sketchover.git
+cd Sketchover
 npm install
 npx playwright@1.66.1 install chromium
 ```
@@ -52,7 +52,7 @@ npx sketchover open http://localhost:5183
 Add the skill for your agent:
 
 ```sh
-npx skills add <owner>/sketchover --skill sketchover
+npx skills add gaborm88/Sketchover --skill sketchover
 ```
 
 Start a new session of your agent in this folder and ask, for example: "Use Sketchover to plan a shorter checkout from the checkout flow." A window opens with the steps and a chat panel. Click an element or drag over an area, write what you want and press **Send**. When you like the plan, ask the agent to save it. The plan is in `.sketchover/plans/<plan>/`: open `plan.html` in a browser and give it to whoever implements it. The spec is at its top.
@@ -100,10 +100,12 @@ Each step is saved both as HTML and as a picture. `dom.html` is what the plan wi
 
 ## Install in your project
 
+Sketchover is not on npm yet, so the first command below does not work until it is published. Until then, use it from a clone, as in the quickstart.
+
 ```sh
 npm install --save-dev sketchover
 npx playwright@1.66.1 install chromium
-npx skills add <owner>/sketchover --skill sketchover
+npx skills add gaborm88/Sketchover --skill sketchover
 ```
 
 The skill works with any agent that can run shell commands; `npx skills add` asks which agents to add it to. Then add a `sketchover.config.ts` at the root of your project if you have a design system (see below), run your app, and record a flow with `npx sketchover open <url>`.
@@ -169,6 +171,10 @@ No telemetry: Sketchover sends nothing anywhere. What leaves your machine is wha
 - Linux and macOS. Windows is not supported.
 - Sketchover never edits your source code. It writes a plan for people and a spec for a coding agent.
 - `storybook.url` must point at a static build, not the Storybook dev server.
+
+## Written by AI
+
+The code in this repository was written by AI.
 
 ## License
 
