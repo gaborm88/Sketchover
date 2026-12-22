@@ -14,7 +14,7 @@ When a broader solution is genuinely necessary, explain why the simpler approach
 
 # Sketchover
 
-A CLI that records a flow in a running web app and lets an AI agent redesign a frozen copy of it with the user. It never edits the user's source code. See `README.md` for behaviour and `PRIVACY.md` for what is captured.
+A CLI that records a flow in a running web app and lets an AI agent redesign a frozen copy of it with the user. It never edits the user's source code. See `REFERENCE.md` for behaviour and `PRIVACY.md` for what is captured.
 
 ## Commands
 
