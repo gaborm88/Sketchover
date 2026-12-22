@@ -1,8 +1,5 @@
 // The demo of the README, and a check of the whole loop on live wikipedia.org. The agent's reply is written here;
-// everything else is the real tool. The video is made from the files this leaves in test-results:
-//   cd test-results/output/demo-*/ && ffmpeg -i record.webm -i save.webm -i plan.webm -i result.webm -filter_complex \
-//     "concat=n=4,setpts=PTS/1.25,fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=bayer" \
-//     ../../../assets/demo.gif
+// everything else is the real tool. Afterwards, tests/demo-gif.sh makes the GIF.
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, type Page } from '@playwright/test'
@@ -15,7 +12,7 @@ const SIZE = { width: 1280, height: 720 }
 const PROMPT =
   'Redesign this like an 80s arcade in a tropical fever dream: neon, huge type, banana yellow everywhere. ' +
   'Make looking up a banana feel like hitting the jackpot. Go completely over the top.'
-const REPLY = 'Insert coin! All five steps are now BANANA ARCADE: a sunset sky, a neon grid floor, a jackpot search button and a high score page for the article.'
+const REPLY = 'Insert coin! All four steps are now BANANA ARCADE: a sunset sky, a neon grid floor, a jackpot search button and a high score page for the article.'
 
 const box = (style: string, inner = '') => `<div style="${style}">${inner}</div>`
 const pill = 'border-radius:999px;font-weight:900;letter-spacing:1px;'
@@ -84,8 +81,6 @@ test('C35 the demo: record a search on wikipedia.org and plan it flashy', async 
   const found = page.locator('.suggestion-link')
   await expect(found.first()).toBeVisible()
   await pause(page)
-  await button('Snap (Alt+Shift+S)').click()
-  await recorder.confirmed('snap')
   const suggestions = (await page.locator('.suggestion-title').allInnerTexts()).slice(0, 6)
   await pause(page)
   await found.first().click()
@@ -95,21 +90,24 @@ test('C35 the demo: record a search on wikipedia.org and plan it flashy', async 
   await page.screencast.stop()
   await expect(bar.getByRole('status')).toContainText('link', { timeout: 60_000 })
   await film(page, 'save')
+  await pause(page, 1500)
   await button('Stop').click()
-  await bar.getByLabel('Flow name').pressSequentially('banana', { delay: 100 })
+  await pause(page)
+  await bar.getByLabel('Flow name').pressSequentially('banana', { delay: 150 })
+  await button('Save and plan').hover()
+  await pause(page, 2000)
   const planTab = session.context.waitForEvent('page')
   await button('Save and plan').click()
   const plan = await planTab
-  await pause(page)
   await page.screencast.stop()
 
-  await expect(plan.locator('.strip button')).toHaveCount(5)
+  await expect(plan.locator('.strip button')).toHaveCount(4)
   const operations = []
   const original = plan.frameLocator('iframe[title=Original]')
-  for (const step of ['01', '02', '03', '04', '05']) {
+  for (const step of ['01', '02', '03', '04']) {
     await plan.locator('.strip button', { hasText: `${step} ` }).click()
     let html: string
-    if (step === '05') {
+    if (step === '04') {
       await expect(original.locator('#firstHeading')).toHaveText('Banana')
       const picture = (await original.locator('.infobox img').first().getAttribute('src'))!
       const paragraph = await original.locator('#mw-content-text p').filter({ hasText: 'banana' }).first().innerText({ timeout: 10_000 })
@@ -130,24 +128,21 @@ test('C35 the demo: record a search on wikipedia.org and plan it flashy', async 
   await pause(plan)
   await plan.getByRole('button', { name: 'Send' }).click()
   expect((await poll).stdout).toContain('arcade')
-  await pause(plan, 2000)
+  await pause(plan)
+  await plan.screencast.stop()
+
+  // The wait for the agent is not filmed.
   const file = join(project, 'ops.json')
   await writeFile(file, JSON.stringify(operations))
   const replied = await run(project, ['reply', REPLY, '--ops', file]).done
   expect(replied.stderr).toBe('')
   await expect(plan.frameLocator('iframe[title=Plan]').getByText('BANANA!')).toBeVisible()
-  await pause(plan, 3000)
-  await plan.screencast.stop()
-
   await film(plan, 'result')
-  await plan.locator('.views button[value=original]').click()
-  await pause(plan, 1200)
-  await plan.locator('.views button[value=plan]').click()
-  await pause(plan, 1500)
-  await plan.locator('.strip button', { hasText: '05 ' }).click()
-  await pause(plan, 2000)
+  await pause(plan, 3500)
+  await plan.locator('.strip button', { hasText: '04 ' }).click()
+  await pause(plan, 3000)
   await plan.locator('.views button[value=split]').click()
-  await pause(plan, 2500)
+  await pause(plan, 3500)
   await plan.screencast.stop()
   const saved = await run(project, ['save']).done
   expect(saved.stderr).toBe('')
