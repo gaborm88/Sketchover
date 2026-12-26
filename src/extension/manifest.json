@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Sketchover",
+  "version": "0.1.0",
+  "description": "Records a flow in a web app, so you can redesign it with your own AI agent.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq5wfVPQ9WamcJ8RjtOraLcILeNAxaVwG0PORRDLh4MIrLOWYPRE+ovsXg/DB6MOPQaTMzBleLLQK+3itWpFnBFPeOhilkp/9vk9eSB1tcHo+uP8d6C+AgudDE2LovOCsmKi5rsV6aKlVrmGHu+TZN9lwhkmiU2vGN9Uo+ZB71svWX2BE3teOi/vhg2XQ371YIZSA6sEMDJclHA2MDSo5KjhBIjNMjsOiMR1cU7n/b2BPL9b3qZ/+f7jabxP8/+Sj5dgo25V4jfHygViSSFynqMKmMkgNWoBmCQsoE9a6+HtvkehbslgRkmzVbu3DZ+IepEor6YEYjissfcSQFruweQIDAQAB",
+  "minimum_chrome_version": "140",
+  "permissions": [
+    "scripting",
+    "webNavigation"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Record with Sketchover"
+  }
+}

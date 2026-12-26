@@ -1,5 +1,5 @@
 // Runs in every page before the app's own scripts.
-import { fieldValue, getVersion, isTextField, keepTyped, maskedAreas, read, rememberTyped, settle, typed } from '../capture/page.ts'
+import { fieldValue, getVersion, hasLostStyles, isTextField, keepTyped, maskedAreas, read, rememberTyped, settle, typed } from '../capture/page.ts'
 import type { BarState, ElementInfo, Interaction, Message } from '../capture/types.ts'
 import { Bar } from './bar.ts'
 import { describe, targetOf } from './describe.ts'
@@ -15,16 +15,33 @@ declare global {
       beginScreenshot(mask: boolean, values: string[]): void
       endScreenshot(): void
       render(state: BarState): void
+      hide(): void
     }
   }
 }
 
+const RELOAD = 'Reload the page before you record: some of its styles can only be read while it loads'
+
 function start() {
   const bar = new Bar()
   let mode: BarState['mode'] = 'idle'
+  let shown = false
+  const attach = () => {
+    if (shown && document.readyState !== 'loading') bar.attach()
+  }
+  let lostStyles = document.readyState !== 'loading' && hasLostStyles()
   const render = (state: BarState) => {
     mode = state.mode
-    bar.render(state)
+    // A page that comes in front while recording is a step, also when no click led to it.
+    if (!shown && mode === 'recording' && document.visibilityState === 'visible') record('page', null)
+    shown = true
+    if (mode !== 'idle') lostStyles = false
+    bar.render(lostStyles && !state.failed ? { ...state, status: RELOAD } : state)
+    attach()
+  }
+  const hide = () => {
+    shown = false
+    bar.remove()
   }
   Object.defineProperty(window, 'dmPage', {
     value: {
@@ -32,17 +49,17 @@ function start() {
       read,
       getVersion,
       render,
+      hide,
       beginScreenshot: (mask: boolean, values: string[]) => bar.beginScreenshot(mask ? maskedAreas(values) : []),
       endScreenshot: () => bar.endScreenshot(),
     },
   })
 
-  render({ mode: 'idle', status: '', failed: false })
+  bar.render({ mode: 'idle', status: '', failed: false })
   void window.dmSend({ type: 'hello' }).then(render)
-  addEventListener('DOMContentLoaded', () => {
-    bar.attach()
-    new MutationObserver(() => bar.attach()).observe(document, { subtree: true, childList: true, attributeFilter: ['open'] })
-  })
+  // The extension can also start on a page that has loaded already.
+  addEventListener('DOMContentLoaded', attach)
+  new MutationObserver(attach).observe(document, { subtree: true, childList: true, attributeFilter: ['open'] })
 
   function act(action: ReturnType<Bar['actionOf']>) {
     if (!action) return

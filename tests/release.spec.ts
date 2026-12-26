@@ -19,7 +19,7 @@ test('C27 the packed package installs into an empty project and runs from there'
   const files: string[] = packed.files.map(({ path }: { path: string }) => path)
   expect(files.filter((file) => !file.startsWith('dist/')).sort()).toEqual(['LICENSE', 'PRIVACY.md', 'README.md', 'package.json'])
   // The browser scripts are bundled from their sources at runtime.
-  for (const file of ['cli/main.js', 'plan/page.ts', 'panel/inject.ts', 'capture/rebuild.ts', 'plan/operations.ts', 'catalog/page.ts']) expect(files).toContain(`dist/${file}`)
+  for (const file of ['cli/main.js', 'plan/page.ts', 'panel/inject.ts', 'capture/rebuild.ts', 'plan/operations.ts', 'catalog/page.ts', 'chrome-extension/manifest.json', 'chrome-extension/worker.js', 'chrome-extension/page.js', 'chrome-extension/bridge.js']) expect(files).toContain(`dist/${file}`)
 
   const project = join(dir, 'project')
   await mkdir(project)
@@ -96,7 +96,7 @@ test('C29 without Chromium, the commands that need it change nothing and name th
   const home = await mkdtemp(join(tmpdir(), 'sketchover-home-'))
   const { version } = JSON.parse(await readFile(join(ROOT, 'node_modules/playwright/package.json'), 'utf8'))
   const before = await contentsOf(project.dir)
-  for (const args of [['open', `${DEV_URL}/`], ['plan', 'checkout'], ['catalog']]) {
+  for (const args of [['open', `${DEV_URL}/`], ['listen'], ['plan', 'checkout'], ['catalog']]) {
     const { code, stderr } = await run(project.dir, args, { env: { PLAYWRIGHT_BROWSERS_PATH: browsers, HOME: home } }).done
     expect.soft(code, args[0]).toBe(1)
     expect.soft(stderr, args[0]).toContain(`npx playwright@${version} install chromium`)
@@ -106,5 +106,5 @@ test('C29 without Chromium, the commands that need it change nothing and name th
   expect(await readdir(browsers)).toEqual([])
   await rm(browsers, { recursive: true })
   await rm(home, { recursive: true })
-  measure(`open, plan and catalog name playwright@${version}`)
+  measure(`open, listen, plan and catalog name playwright@${version}`)
 })

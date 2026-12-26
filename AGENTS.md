@@ -22,14 +22,16 @@ A CLI that records a flow in a running web app and lets an AI agent redesign a f
 - `npm run sketchover -- <command>`: runs the CLI from `src/`. `npx sketchover` runs the build in `dist/`.
 - `npm run typecheck`
 - `npm run verify`: types and every check, listed in `tests/verify.ts`. The tests start their own servers. C9 opens a visible browser on the live google.com.
-- `npx playwright test --grep "C27 "`: one check.
+- `npx playwright test --grep "C27 "`: one check. The `extension` project runs the recorder's checks through the extension in `dist/`, so run `npm run build` first.
 - `npm run example`: the example checkout app, on port 5183.
+- `npm run demo`: the same app with the recording browser, until you close it.
 
 ## Layout
 
 - `src/cli/`: commands, config, and the recording session.
 - `src/capture/`: saves a page as a screenshot and a frozen copy of its DOM and CSS.
 - `src/panel/`: the recording bar injected into the user's app.
+- `src/extension/`: the Chrome extension, built to `dist/chrome-extension/`, and `listen`, which records what it sends.
 - `src/plan/`: the plan, its local server, the plan window, the operations and `plan.html`.
 - `src/catalog/`: reads the design system's components and renders them through Storybook.
 - `skills/sketchover/SKILL.md`: how an agent drives a plan. Keep it in step with the commands and operations.

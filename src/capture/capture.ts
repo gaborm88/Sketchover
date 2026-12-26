@@ -1,9 +1,10 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { type Browser, type BrowserContext, chromium, type Page, type Request } from 'playwright'
+import { type Browser, chromium, type Page } from 'playwright'
 import { build } from 'esbuild'
-import { type Asset, AssetLoader, makeAsset } from './assets.ts'
+import { type Asset, makeAsset } from './assets.ts'
 import { Freezer, type Redact } from './freeze.ts'
+import type { Tab } from './tab.ts'
 import type { Interaction, PageSnapshot, Typed } from './types.ts'
 
 const QUIET_MS = 500
@@ -11,7 +12,6 @@ const QUIET_MS = 500
 const SETTLE_LIMIT_MS = 3000
 /** From the interaction to the step being on disk. */
 export const STEP_LIMIT_MS = 5000
-const SCREENSHOT_TIMEOUT_MS = 5000
 /** Shorter values are masked in their field only: "2" or "no" would match unrelated text everywhere. */
 const MIN_REPEATED_LENGTH = 3
 
@@ -25,6 +25,8 @@ export type Capture = {
   url: string
   title: string
   viewport: { width: number; height: number }
+  /** Tells page loads apart. */
+  doc: string
 }
 
 export async function bundle(entry: string) {
@@ -34,39 +36,24 @@ export async function bundle(entry: string) {
 
 export class Capturer {
   readonly typed: Typed = {}
-  private loader: AssetLoader
   private browser: Browser
   private rebuilder: Page
   private maskInputs: boolean
-  private navigations = new Map<Page, Request>()
 
-  private constructor(context: BrowserContext, browser: Browser, rebuilder: Page, maskInputs: boolean) {
-    this.loader = new AssetLoader(context)
+  private constructor(browser: Browser, rebuilder: Page, maskInputs: boolean) {
     this.browser = browser
     this.rebuilder = rebuilder
     this.maskInputs = maskInputs
-    for (const page of context.pages()) this.watchNavigations(page)
-    context.on('page', (page) => this.watchNavigations(page))
   }
 
-  private watchNavigations(page: Page) {
-    const isOurs = (request: Request) => request.isNavigationRequest() && request.frame() === page.mainFrame()
-    const ended = (request: Request) => {
-      if (this.navigations.get(page) === request) this.navigations.delete(page)
-    }
-    page.on('request', (request) => isOurs(request) && this.navigations.set(page, request))
-    page.on('requestfinished', ended)
-    page.on('requestfailed', ended)
-  }
-
-  static async create(context: BrowserContext, maskInputs: boolean) {
+  static async create(maskInputs: boolean) {
     const [browser, script] = await Promise.all([
       chromium.launch(),
       bundle(join(import.meta.dirname, 'rebuild.ts')),
     ])
     const rebuilder = await browser.newPage({ offline: true })
     await rebuilder.addScriptTag({ content: script })
-    return new Capturer(context, browser, rebuilder, maskInputs)
+    return new Capturer(browser, rebuilder, maskInputs)
   }
 
   close() {
@@ -74,56 +61,53 @@ export class Capturer {
   }
 
   /** Waits for the page to react to what just happened. Network activity alone does not count. */
-  private async settle(page: Page, deadline: number) {
+  private async settle(tab: Tab, deadline: number) {
     while (Date.now() < deadline) {
-      if (!this.navigations.has(page)) {
+      if (!tab.navigating) {
         const settled = await Promise.race([
-          page
-            .evaluate(([quiet, limit]) => window.dmPage.settle(quiet!, limit!), [QUIET_MS, deadline - Date.now()])
+          tab
+            .call('settle', QUIET_MS, deadline - Date.now())
             .then(() => true, () => false), // The page navigated away; look again.
           new Promise<false>((resolve) => setTimeout(resolve, deadline - Date.now(), false)),
         ])
-        if (settled && !this.navigations.has(page)) return
+        if (settled && !tab.navigating) return
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
   }
 
-  async capture(page: Page, since: number): Promise<Capture> {
+  async capture(tab: Tab, since: number): Promise<Capture> {
     const deadline = since + SETTLE_LIMIT_MS
-    await this.settle(page, deadline)
+    await this.settle(tab, deadline)
+    if (tab.successor) return this.capture(tab.successor, since)
     for (;;) {
-      const read = await this.read(page)
-      const version = await page.evaluate(() => window.dmPage.getVersion()).catch(() => -1)
+      const read = await this.read(tab)
+      const version = await tab.call('getVersion').catch(() => -1)
       // Read again if the page changed between the DOM and the screenshot.
       if (version === read.snapshot.version || Date.now() >= deadline) return this.freeze(read)
-      await this.settle(page, deadline)
+      await this.settle(tab, deadline)
     }
   }
 
-  private async read(page: Page) {
-    const snapshot = await page.evaluate((mask) => window.dmPage.read(mask), this.maskInputs)
+  private async read(tab: Tab) {
+    const snapshot = await tab.call('read', this.maskInputs)
     Object.assign(this.typed, snapshot.typed)
-    const values = this.repeatedValues()
-    await page.evaluate(([mask, list]) => window.dmPage.beginScreenshot(mask, list), [this.maskInputs, values] as const)
+    await tab.call('beginScreenshot', this.maskInputs, this.repeatedValues())
     try {
-      // Playwright hides the caret by changing the field's style, which would count as a change of the page.
-      const options = { animations: 'disabled', caret: 'initial', timeout: SCREENSHOT_TIMEOUT_MS } as const
-      const screenshot = await page.screenshot(options)
-      const pictures = new Map<number, { image: Buffer; style: string }>()
       const { width, height } = snapshot.viewport
-      for (const { id, box } of snapshot.pictures) {
+      const visible = snapshot.pictures.flatMap(({ id, box }) => {
         const x = Math.max(0, box.x)
         const y = Math.max(0, box.y)
         const clip = { x, y, width: Math.min(width, box.x + box.width) - x, height: Math.min(height, box.y + box.height) - y }
-        if (clip.width < 1 || clip.height < 1) continue
-        const image = await page.screenshot({ ...options, clip })
-        pictures.set(id, { image, style: `${x - box.x}px ${y - box.y}px/${clip.width}px ${clip.height}px no-repeat border-box border-box` })
-      }
+        if (clip.width < 1 || clip.height < 1) return []
+        return [{ id, clip, style: `${x - box.x}px ${y - box.y}px/${clip.width}px ${clip.height}px no-repeat border-box border-box` }]
+      })
+      const [screenshot, ...images] = await tab.screenshots(snapshot.viewport, visible.map(({ clip }) => clip))
+      const pictures = new Map(visible.map(({ id, style }, i) => [id, { image: images[i]!, style }]))
       // Read the page's files now, while the browser still has them.
-      return { snapshot, screenshot, pictures, files: await this.loader.forPage(page) }
+      return { snapshot, screenshot: screenshot!, pictures, files: await tab.files() }
     } finally {
-      await page.evaluate(() => window.dmPage.endScreenshot()).catch(() => {})
+      await tab.call('endScreenshot').catch(() => {})
     }
   }
 
@@ -155,6 +139,7 @@ export class Capturer {
         url: this.redact(snapshot.url),
         title: this.redact(snapshot.title),
         viewport: snapshot.viewport,
+        doc: snapshot.doc,
       }
     } finally {
       await files.close().catch(() => {})
@@ -200,7 +185,7 @@ export async function writeStep(flowDir: string, step: string, capture: Capture,
 
 /** What the user did, as the bar names it. */
 export function stepLabel({ kind, element }: Interaction) {
-  if (!element) return kind
+  if (!element) return kind === 'page' ? 'new page' : kind
   const what = `${element.type} "${element.name}"`
   return kind === 'snap' ? `snap over ${what}` : kind === 'hover' ? `hover on ${what}` : what
 }

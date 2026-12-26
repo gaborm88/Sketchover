@@ -29,6 +29,9 @@ CSSStyleSheet.prototype.insertRule = function (text, index = 0) {
   return at
 }
 
+/** Whether rules were inserted before this script ran, and lost a declaration. Chromium prints those as `padding-top: ;`. */
+export const hasLostStyles = () => rootSheets(document).some(({ source, href, rules }) => !source && !href && /[{;] *[a-z][\w-]*: *;/.test(rules ?? ''))
+
 const typedKeys = new WeakMap<Element, string>()
 export const typed: Typed = {}
 export function rememberTyped(field: HTMLElement) {

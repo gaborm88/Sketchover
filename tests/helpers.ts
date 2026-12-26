@@ -1,4 +1,6 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -6,35 +8,40 @@ import { type Browser, chromium, expect, type Page, test as base } from '@playwr
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import { type Options, Session } from '../src/cli/session.ts'
+import { PORT } from '../src/extension/protocol.ts'
+import { listen } from '../src/extension/receiver.ts'
 
 export const DEV_URL = 'http://localhost:5183'
 export const PROD_URL = 'http://localhost:5184'
+const EXTENSION = join(import.meta.dirname, '../dist/chrome-extension')
 export const PIXEL_LIMIT = 0.002
 
 export type Recorder = Awaited<ReturnType<typeof openRecorder>>
+type OpenOptions = Partial<Options> & { config?: string; extension?: boolean }
 type Fixtures = {
-  open: (url: string, options?: Partial<Options> & { config?: string }) => Promise<Recorder>
+  open: (url: string, options?: OpenOptions) => Promise<Recorder>
   viewer: Browser
+  /** Records through the browser extension and "sketchover listen" instead of the recorder's own browser. */
+  extension: boolean
 }
 
 export const test = base.extend<Fixtures>({
-  open: async ({ headless }, use) => {
+  extension: [false, { option: true }],
+  open: async ({ headless, extension }, use) => {
     const opened: Recorder[] = []
     await use(async (url, options) => {
-      const recorder = await openRecorder(url, { headless, ...options })
+      const recorder = await openRecorder(url, { headless, extension, ...options })
       opened.push(recorder)
       return recorder
     })
-    for (const { session, dir } of opened) {
-      const closed = session.closed()
-      await session.context.close()
-      await closed
+    for (const { close, dir } of opened) {
+      await close()
       await rm(dir, { recursive: true, force: true })
     }
   },
   // The same kind of browser as the recorded one, because visible and headless Chromium draw text differently.
-  viewer: async ({ headless }, use) => {
-    const browser = await chromium.launch({ headless })
+  viewer: async ({ headless, extension }, use) => {
+    const browser = await chromium.launch({ headless, ...(extension ? { channel: 'chromium' } : {}) })
     await use(browser)
     await browser.close()
   },
@@ -46,14 +53,15 @@ export function measure(text: string) {
 }
 
 /** `config` is the text of the project's sketchover.config.ts. `session` is the class that records, by default the one in src. */
-export async function openRecorder(url: string, { config, ...options }: Partial<Options> & { config?: string } = {}, session: typeof Session = Session) {
+export async function openRecorder(url: string, { config, extension, ...options }: OpenOptions = {}, session: typeof Session = Session) {
   const dir = await mkdtemp(join(tmpdir(), 'dm-test-'))
   const project = join(dir, 'project')
   await mkdir(project)
   // As in this repository: else Playwright's loader turns the config into CommonJS.
   if (config) await writeFile(join(project, 'package.json'), '{ "type": "module" }\n')
   if (config) await writeFile(join(project, 'sketchover.config.ts'), config)
-  const opened = await session.open({ url, cwd: project, profileDir: join(dir, 'profile'), ...options })
+  const start = extension ? openExtension : (all: Options) => session.open(all)
+  const opened = await start({ url, cwd: project, profileDir: join(dir, 'profile'), ...options })
   const page = opened.context.pages()[0]!
   const bar = page.locator('design-mode-bar')
   const button = (name: string) => bar.getByRole('button', { name, exact: true })
@@ -91,8 +99,52 @@ export async function openRecorder(url: string, { config, ...options }: Partial<
       await expect(status).toHaveText(/^Saved flow/)
       return join(project, '.sketchover', 'flows', name)
     },
+    async close() {
+      const closed = opened.closed()
+      await opened.context.close()
+      await closed
+    },
   }
   return recorder
+}
+
+/** A browser with the built extension, whose button was pressed on the page. */
+export async function openExtension({ url, cwd, maskInputs, headless = false, profileDir }: Options) {
+  const port = await freePort()
+  const folder = `${profileDir}-extension`
+  await cp(EXTENSION, folder, { recursive: true })
+  const worker = join(folder, 'worker.js')
+  await writeFile(worker, (await readFile(worker, 'utf8')).replaceAll(String(PORT), String(port)))
+  const receiver = await listen({ cwd, port, ...(maskInputs === undefined ? {} : { maskInputs }) })
+  const context = await chromium.launchPersistentContext(profileDir!, {
+    channel: 'chromium', headless, viewport: { width: 1440, height: 900 }, args: [`--disable-extensions-except=${folder}`, `--load-extension=${folder}`],
+  })
+  const extension = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  const page = context.pages()[0]!
+  await page.goto(url)
+  /** What pressing the extension's button does. */
+  const press = () =>
+    extension.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+      ;(chrome.action.onClicked as unknown as { dispatch(tab: chrome.tabs.Tab): void }).dispatch(tab!)
+    })
+  await press()
+  await expect(page.locator('design-mode-bar').getByRole('button', { name: 'Record', exact: true })).toBeVisible()
+  // As the bar asks, on a page whose styles were added while the extension was not there.
+  if (await page.getByText('Reload the page before you record').isVisible()) await page.reload()
+  const closed = async () => {
+    await new Promise((resolve) => context.once('close', resolve))
+    await receiver.close()
+  }
+  return { context, closed, press, port, receiver, extension }
+}
+
+async function freePort() {
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { port } = server.address() as AddressInfo
+  server.close()
+  return port
 }
 
 export type Look = { image: PNG; text: string }

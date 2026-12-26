@@ -181,13 +181,13 @@ export class PlanServer {
   }
 }
 
-async function bodyOf(request: IncomingMessage) {
+export async function bodyOf(request: IncomingMessage) {
   const parts: Buffer[] = []
   for await (const part of request) parts.push(part)
   return Buffer.concat(parts).toString()
 }
 
-function send(response: ServerResponse, status: number, value: unknown) {
+export function send(response: ServerResponse, status: number, value: unknown) {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
 }
 

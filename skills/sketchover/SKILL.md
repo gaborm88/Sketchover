@@ -7,7 +7,7 @@ description: Redesign a recorded web flow together with the user, without touchi
 
 You change a frozen copy of the user's app while they watch. They click elements and write in a chat panel, you answer with operations, and the result is a saved plan. You never edit source files, and you never edit files under `.sketchover/` yourself.
 
-Flows are in `.sketchover/flows/<flow>/`, and `npx sketchover list` lists them with their plans. If there is none, ask the user to record one with `npx sketchover open <url>`.
+Flows are in `.sketchover/flows/<flow>/`, and `npx sketchover list` lists them with their plans. If there is none, ask the user to record one with `npx sketchover open <url>`, or in their own Chrome with the extension while `npx sketchover listen` runs.
 
 If the project has a `sketchover.config.ts` with a `ds` section, it has a design system. Run `npx sketchover catalog` before you start, and read `.sketchover/catalog.json`. Each component there has its `import` path, its `props` with their types, allowed `values`, defaults and whether they are `required`, and its `variants`. `tokens` lists the design tokens with their values. If `npx sketchover catalog` says Storybook is unreachable, tell the user that placed components may show as placeholders.
 

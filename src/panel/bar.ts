@@ -9,6 +9,7 @@ const CSS_TEXT = `
     align-items: center; max-width: min(720px, 94vw); box-sizing: border-box; padding: 8px 12px; border-radius: 12px;
     background: #17181c; color: #f4f4f5; font: 13px/1.4 system-ui, sans-serif; pointer-events: auto;
     box-shadow: 0 4px 20px rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .12); }
+  .bar.small { left: auto; right: 16px; transform: none; }
   button { flex: none; font: 600 13px/1 system-ui, sans-serif; color: inherit; background: #33353d; border: 0;
     border-radius: 7px; padding: 8px 12px; cursor: pointer; }
   button:hover { background: #454853; }
@@ -23,7 +24,7 @@ const CSS_TEXT = `
   .mask { position: fixed; background: #8a8d96; }
 `
 const SNAP_KEYS = navigator.platform.startsWith('Mac') ? 'Option+Shift+S' : 'Alt+Shift+S'
-type Action = 'record' | 'accept' | 'cancel' | 'snap' | 'undo' | 'stop' | 'save' | 'plan'
+type Action = 'record' | 'accept' | 'cancel' | 'snap' | 'undo' | 'stop' | 'resize' | 'save' | 'plan'
 
 export class Bar {
   private host = document.createElement(BAR_TAG)
@@ -33,6 +34,7 @@ export class Bar {
   private controls = document.createElement('span')
   private name = document.createElement('input')
   private mode: BarState['mode'] | null = null
+  private small = false
 
   constructor() {
     // Built through the DOM and CSSOM, because strict pages forbid innerHTML and <style>.
@@ -59,6 +61,10 @@ export class Bar {
     this.host.showPopover()
   }
 
+  remove() {
+    this.host.remove()
+  }
+
   owns(event: Event) {
     return event.composedPath().includes(this.host)
   }
@@ -75,11 +81,16 @@ export class Bar {
     return this.name.value
   }
 
-  render({ mode, status, failed }: BarState) {
+  render({ mode, status, failed, small = false }: BarState) {
+    small &&= mode === 'recording'
     this.status.textContent = mode === 'consent' ? WARNING : status
     this.status.className = failed ? 'failed' : ''
-    if (mode === this.mode) return
+    // What went wrong shows in the small bar too.
+    this.status.style.display = small && !failed ? 'none' : ''
+    if (mode === this.mode && small === this.small) return
     this.mode = mode
+    this.small = small
+    this.panel.classList.toggle('small', small)
     const button = (action: Action, label: string, primary = false, disabled = false) => {
       const el = document.createElement('button')
       el.type = 'button'
@@ -90,6 +101,7 @@ export class Bar {
       return el
     }
     if (mode === 'consent') this.controls.replaceChildren(button('accept', 'Accept and record', true), button('cancel', 'Cancel'))
+    else if (small) this.controls.replaceChildren(button('stop', 'Stop', true), Object.assign(button('resize', 'Show'), { title: 'Show the whole bar' }))
     else if (mode === 'naming' || mode === 'saving') {
       this.controls.replaceChildren(this.name, button('save', 'Save flow', true, mode === 'saving'), button('plan', 'Save and plan', false, mode === 'saving'))
       if (mode === 'naming') this.name.focus()
@@ -101,6 +113,7 @@ export class Bar {
         Object.assign(button('snap', `Snap (${SNAP_KEYS})`, false, !recording), { title: `Snap the element under the pointer: ${SNAP_KEYS}` }),
         Object.assign(button('undo', 'Undo step', false, !recording), { title: 'Remove the last recorded step' }),
         button('stop', 'Stop', recording, !recording),
+        ...(recording ? [Object.assign(button('resize', 'Hide'), { title: 'Keep only Stop in the corner' })] : []),
       )
     }
   }

@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 import { DEV_URL, PROD_URL } from './tests/helpers.ts'
 
 const example = 'npx vite'
-export default defineConfig({
+export default defineConfig<{ extension: boolean }>({
   testDir: 'tests',
   testMatch: '*.spec.ts',
   outputDir: 'test-results/output',
@@ -11,6 +11,11 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 10_000 },
   reporter: 'list',
+  projects: [
+    { name: 'cli' },
+    // The checks of the recorder, through the browser extension.
+    { name: 'extension', use: { extension: true }, grep: / C(2|3|4|5|6|7|30|31) / },
+  ],
   webServer: [
     { command: `${example} examples/checkout --port ${new URL(DEV_URL).port} --strictPort`, url: DEV_URL },
     {

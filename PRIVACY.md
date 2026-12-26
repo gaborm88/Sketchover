@@ -16,7 +16,7 @@ A plan in `.sketchover/plans/<plan>/` holds copies of the steps it changed, your
 
 ## Where it stays
 
-Everything is written to `.sketchover/` in your project. `sketchover open` adds `.sketchover/` to the project's `.gitignore`, so captures are not committed unless you change that.
+Everything is written to `.sketchover/` in your project. `sketchover open` and `sketchover listen` add `.sketchover/` to the project's `.gitignore`, so captures are not committed unless you change that.
 
 ## What goes to your agent's model
 
@@ -33,6 +33,12 @@ It replaces with asterisks, in the DOM copy and in the screenshot:
 
 It does not cover customer data in ordinary page text: names, addresses, order details or anything else the app shows that you did not type during the recording. Images, canvases and frames are not masked either. That is why Sketchover warns you before the first recording, and why you should record on test data where you can.
 
+## The browser extension
+
+Chrome says the extension can read and change your data on all websites. It needs that to save a page with the images and fonts it takes from other sites. It reads nothing until you click its icon on a tab, and it records only after you press **Record**, in that tab and the tabs you open from it. Click the icon again to put it away.
+
+It sends captures only to `sketchover listen` on your own computer (`127.0.0.1`), which accepts nothing from web pages. To load a page's images and fonts again, it asks the sites they came from, with your cookies.
+
 ## The browser profile
 
-Recording uses its own Chromium profile in `~/.sketchover/profile`, so that you log in to your app only once. That folder holds your login cookies and site data. It is outside your project so it is never committed. Delete the folder to log out everywhere.
+`sketchover open` uses its own Chromium profile in `~/.sketchover/profile`, so that you log in to your app only once. That folder holds your login cookies and site data. It is outside your project so it is never committed. Delete the folder to log out everywhere.

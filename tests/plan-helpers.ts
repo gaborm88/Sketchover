@@ -16,8 +16,8 @@ export const FULL_SIZE = { width: 1840, height: 1200 }
 export const STEPS = ['01', '02', '03', '04', '05', '06', '07', '08', '09']
 
 /** Records a flow through all pages of the example app, with typed values masked. The cart is loaded twice. */
-export async function recordCheckout(session?: typeof Session) {
-  const recorder = await openRecorder(`${DEV_URL}/`, { headless: true }, session)
+export async function recordCheckout(session?: typeof Session, extension = false) {
+  const recorder = await openRecorder(`${DEV_URL}/`, { headless: true, extension }, session)
   const { page, button } = recorder
   await recorder.record()
   await page.getByRole('button', { name: 'Options' }).click()
@@ -41,12 +41,9 @@ export async function recordCheckout(session?: typeof Session) {
   await recorder.confirmed('button "Review order"')
   await page.goto(`${DEV_URL}/`)
   await expect(page.getByRole('heading')).toHaveText('Your cart')
-  await button('Snap (Alt+Shift+S)').click()
-  await recorder.confirmed('snap')
+  await recorder.confirmed('new page')
   await recorder.save('checkout')
-  const closed = recorder.session.closed()
-  await recorder.session.context.close()
-  await closed
+  await recorder.close()
   return { project: recorder.project, remove: () => rm(recorder.dir, { recursive: true, force: true }) }
 }
 

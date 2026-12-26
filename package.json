@@ -18,9 +18,10 @@
   },
   "scripts": {
     "sketchover": "node src/cli/main.ts",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R src/. dist/",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R src/. dist/ && node src/extension/build.ts dist/chrome-extension",
     "prepare": "npm run build",
     "example": "vite examples/checkout --port 5183",
+    "demo": "node examples/demo.ts",
     "typecheck": "tsc --noEmit",
     "verify": "node tests/verify.ts"
   },
@@ -37,6 +38,7 @@
     "@playwright/test": "^1.66.1",
     "@rrweb/types": "^2.4.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.4",

@@ -15,35 +15,31 @@ git clone https://github.com/gaborm88/Sketchover.git
 cd Sketchover
 npm install
 npx playwright@1.66.1 install chromium   # add --with-deps if Chromium won't start on Linux
-npm run example                          # leave running
-```
-
-In a second terminal, start the example design system's Storybook:
-
-```sh
-npm run build-storybook -w @example/ui
-npm run serve-storybook -w @example/ui   # leave running
-```
-
-In a third:
-
-```sh
-npx sketchover catalog
-npx sketchover open http://localhost:5183
 npx skills add gaborm88/Sketchover --skill sketchover
+npm run demo                             # opens the example app for recording
 ```
 
-In the browser that `open` starts, press **Record**, click through the checkout, press **Stop**, name the flow `checkout`, save it and close the browser. **Snap** (Alt+Shift+S, or Option+Shift+S on macOS) records the page as it is.
+In the browser that opens, press **Record**, click through the checkout, press **Stop**, name the flow `checkout`, save it and close the browser. **Snap** (Alt+Shift+S, or Option+Shift+S on macOS) records the page as it is.
 
-Then start a new agent session in this folder and ask: "Use Sketchover to plan a shorter checkout from the checkout flow." Click or drag on a step, say what you want, and ask the agent to save when you're happy. The result is in `.sketchover/plans/<plan>/plan.html`.
+Closing the browser stops the example app. Start a new agent session in the same terminal and ask: "Use Sketchover to plan a shorter checkout from the checkout flow." Click or drag on a step, say what you want, and ask the agent to save when you're happy. The result is in `.sketchover/plans/<plan>/plan.html`.
+
+Storybook is optional. Without it, a component from the example design system may show as a placeholder. To have them rendered, ask the agent to build and serve the Storybook in `examples/ui`.
 
 ## Use it on your app
 
-Sketchover is not on npm yet, so use it from the clone for now. Run your app, then in the Sketchover folder:
+Sketchover is not on npm yet, so use it from the clone for now. With your app running, one command in the Sketchover folder is all it takes:
 
 ```sh
 npx sketchover open <url>
 ```
+
+Or record in your own Chrome, where you are already logged in. Leave this running:
+
+```sh
+npx sketchover listen
+```
+
+Load the extension once: open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose `dist/chrome-extension` in the Sketchover folder. Then open your app, click the Sketchover icon to show the recording bar, and end with **Save and plan**.
 
 For your design system, edit `sketchover.config.ts` and run `npx sketchover catalog`. Every part is optional:
 
@@ -68,11 +64,11 @@ export default {
 
 ## Privacy
 
-Everything runs on your machine and Sketchover sends no telemetry, but your agent sends what it reads to its model. Recordings are saved in `.sketchover/`, which `open` adds to `.gitignore`. They can hold customer data, so see [PRIVACY.md](PRIVACY.md).
+Everything runs on your machine and Sketchover sends no telemetry, but your agent sends what it reads to its model. Recordings are saved in `.sketchover/`, which `open` and `listen` add to `.gitignore`. They can hold customer data, so see [PRIVACY.md](PRIVACY.md).
 
 ## Limits
 
-Chromium only. Linux and macOS, not Windows.
+Chromium only, and the extension needs Chrome 140 or later. Linux and macOS, not Windows.
 
 ## License
 

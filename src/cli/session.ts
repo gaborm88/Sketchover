@@ -2,33 +2,34 @@ import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/prom
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { type BrowserContext, chromium, type Frame, type Page } from 'playwright'
+import { type BrowserContext, chromium, type Page } from 'playwright'
+import { AssetLoader } from '../capture/assets.ts'
 import { bundle, type Capture, Capturer, stepLabel, writeStep } from '../capture/capture.ts'
+import { PlaywrightTab, type Tab, type Tabs } from '../capture/tab.ts'
 import type { BarState, Interaction, Message } from '../capture/types.ts'
 import { Plan } from '../plan/plan.ts'
 import { PlanServer } from '../plan/server.ts'
 import { readConfig } from './config.ts'
 
-export type Options = {
-  url: string
+type RecordOptions = {
   /** The project whose `.sketchover/` receives the flows. */
   cwd: string
   /** Wins over the config. */
   maskInputs?: boolean
-  headless?: boolean
-  profileDir?: string
 }
+export type Options = RecordOptions & { url: string; headless?: boolean; profileDir?: string }
 
 const VIEWPORT = { width: 1440, height: 900 }
 const TYPING_PAUSE_MS = 300
 
-type Recording = { dir: string; steps: { step: string; url: string; interaction: Interaction }[] }
+type Recording = { dir: string; last?: Capture; viewport?: Capture['viewport']; steps: { step: string; url: string; interaction: Interaction }[] }
 
 export class Session {
+  /** The browser that `open` starts. */
   context!: BrowserContext
-  private capturer!: Capturer
-  private options: Options
-  private viewport = VIEWPORT
+  private capturer: Capturer
+  private options: RecordOptions
+  private tabs: Tabs
   private accepted = false
   private state: BarState = { mode: 'idle', status: 'Ready to record', failed: false }
   private recording: Recording | null = null
@@ -37,43 +38,72 @@ export class Session {
   private received = 0
   private typingTimer: NodeJS.Timeout | undefined
   /** What a text field's page looked like before the user moved on. */
-  private typingCapture: { page: Page; capture: Capture } | null = null
+  private typingCapture: { tab: Tab; capture: Capture } | null = null
   /** Hover steps that the page has yet to keep or drop. */
   private hovers = new Map<string, (keep: boolean) => void>()
   /** Resolves when the plan opened from the bar has closed. */
   private planClosed: Promise<void> = Promise.resolve()
 
-  private constructor(options: Options) {
+  private constructor(options: RecordOptions, tabs: Tabs, capturer: Capturer) {
     this.options = options
+    this.tabs = tabs
+    this.capturer = capturer
   }
 
-  static async open(options: Options) {
+  /** Records the given tabs, whose messages go to `receive`. */
+  static async create(options: RecordOptions, tabs: Tabs) {
     const { capture } = await readConfig(options.cwd)
-    const session = new Session({ ...options, maskInputs: options.maskInputs ?? capture?.maskInputs ?? true })
-    session.viewport = capture?.viewport ?? VIEWPORT
+    const maskInputs = options.maskInputs ?? capture?.maskInputs ?? true
     await ignoreCaptures(options.cwd)
+    return new Session({ ...options, maskInputs }, tabs, await Capturer.create(maskInputs))
+  }
+
+  /** Records in a browser of its own. */
+  static async open({ url, headless = false, profileDir, ...options }: Options) {
+    const { capture } = await readConfig(options.cwd)
     // Outside the project, because it holds login cookies.
-    const profileDir = options.profileDir ?? join(homedir(), '.sketchover', 'profile')
+    const profile = profileDir ?? join(homedir(), '.sketchover', 'profile')
     const [context, script] = await Promise.all([
-      chromium.launchPersistentContext(profileDir, { headless: options.headless ?? false, viewport: session.viewport }),
+      chromium.launchPersistentContext(profile, { headless, viewport: capture?.viewport ?? VIEWPORT }),
       bundle(join(import.meta.dirname, '../panel/inject.ts')),
     ])
+    const loader = new AssetLoader(context)
+    const tabs = new Map<Page, PlaywrightTab>()
+    const add = (page: Page) => {
+      tabs.set(page, new PlaywrightTab(page, loader))
+      page.once('close', () => tabs.delete(page))
+    }
+    context.pages().forEach(add)
+    context.on('page', add)
+    const session = await Session.create(options, {
+      all: () => [...tabs.values()],
+      open: async (address) => {
+        const page = await context.newPage()
+        const closed = new Promise((resolve) => page.once('close', resolve))
+        await page.goto(address)
+        return { closed, close: () => page.close() }
+      },
+    })
     session.context = context
-    session.capturer = await Capturer.create(context, session.options.maskInputs!)
     // Without a listener, Playwright dismisses the app's alert() and confirm() dialogs by itself.
     context.on('dialog', () => {})
     await context.exposeBinding('dmSend', ({ page, frame }, message: Message) =>
-      frame === page.mainFrame() ? session.receive(page, message) : undefined,
+      frame === page.mainFrame() ? session.receive(tabs.get(page)!, message) : undefined,
     )
     await context.addInitScript({ content: script })
     const page = context.pages()[0] ?? (await context.newPage())
-    await page.goto(options.url, { waitUntil: 'domcontentloaded' })
+    await page.goto(url, { waitUntil: 'domcontentloaded' })
     return session
   }
 
-  /** Resolves when the user closes the browser. An unsaved recording is kept. */
+  /** Resolves when the user closes the browser that `open` started. An unsaved recording is kept. */
   async closed() {
     await new Promise((resolve) => this.context.once('close', resolve))
+    return this.end()
+  }
+
+  /** Ends the session once its tabs are gone. Returns the flow of an unsaved recording. */
+  async end() {
     clearTimeout(this.typingTimer)
     await this.queue
     await this.capturer.close()
@@ -81,28 +111,30 @@ export class Session {
     return this.recording?.steps.length ? this.finish('untitled') : null
   }
 
-  private async receive(page: Page, message: Message) {
+  async receive(tab: Tab, message: Message) {
     const { mode } = this.state
     if (message.type === 'record' && mode === 'idle') {
-      if (this.accepted) this.start(page)
+      if (this.accepted) this.start(tab)
       else await this.show({ mode: 'consent', status: '' })
     } else if (message.type === 'accept' && mode === 'consent') {
       this.accepted = true
-      this.start(page)
+      this.start(tab)
     } else if (message.type === 'cancel' && mode === 'consent') {
       await this.show({ mode: 'idle', status: 'Ready to record' })
     } else if (message.type === 'snap' && mode === 'recording') {
-      this.addStep(page, { kind: 'snap', element: null })
+      this.addStep(tab, { kind: 'snap', element: null })
     } else if (message.type === 'undo' && mode === 'recording') {
       this.undoStep()
+    } else if (message.type === 'resize' && mode === 'recording') {
+      await this.show({ small: !this.state.small })
     } else if (message.type === 'interaction' && mode === 'recording') {
       Object.assign(this.capturer.typed, message.typed)
-      this.addStep(page, message.interaction, message.hover ? this.verdict(page, message.hover) : undefined)
+      this.addStep(tab, message.interaction, message.hover ? this.verdict(tab, message.hover) : undefined)
     } else if (message.type === 'hover') {
       this.hovers.get(message.hover)?.(message.keep)
     } else if (message.type === 'typed' && mode === 'recording') {
       Object.assign(this.capturer.typed, message.typed)
-      this.captureTyping(page)
+      this.captureTyping(tab)
     } else if (message.type === 'stop' && mode === 'recording') {
       await this.show({ mode: 'naming', status: '' })
     } else if (message.type === 'save' && mode === 'naming') {
@@ -113,31 +145,29 @@ export class Session {
     return this.state
   }
 
-  private start(page: Page) {
+  private start(tab: Tab) {
     const id = new Date().toISOString().replace(/\W/g, '')
     this.recording = { dir: join(this.options.cwd, '.sketchover', `recording-${id}`), steps: [] }
     this.state = { mode: 'recording', status: 'Saving the starting state…', failed: false }
-    this.addStep(page, { kind: 'start', element: null })
+    this.addStep(tab, { kind: 'start', element: null })
     void this.show({})
   }
 
   /** Whether the page keeps a hover step. A page that goes away drops it. */
-  private verdict(page: Page, hover: string) {
+  private verdict(tab: Tab, hover: string) {
     return new Promise<boolean>((resolve) => {
-      const navigated = (frame: Frame) => frame === page.mainFrame() && decide(false)
-      const closed = () => decide(false)
       const decide = (keep: boolean) => {
         this.hovers.delete(hover)
-        page.off('framenavigated', navigated).off('close', closed)
+        stop()
         resolve(keep)
       }
+      const stop = tab.onLeave(() => decide(false))
       this.hovers.set(hover, decide)
-      page.on('framenavigated', navigated).on('close', closed)
     })
   }
 
   /** `keep`, for a hover, says whether to write the step once it is captured. */
-  private addStep(page: Page, interaction: Interaction, keep?: Promise<boolean>) {
+  private addStep(tab: Tab, interaction: Interaction, keep?: Promise<boolean>) {
     const since = Date.now()
     const order = ++this.received
     clearTimeout(this.typingTimer)
@@ -149,18 +179,23 @@ export class Session {
       if (element) Object.assign(element, { name: redact(element.name), text: redact(element.text), selector: redact(element.selector) })
       const label = stepLabel(interaction)
       try {
-        const typing = interaction.kind === 'input' && this.typingCapture?.page === page ? this.typingCapture.capture : null
+        const typing = interaction.kind === 'input' && this.typingCapture?.tab === tab ? this.typingCapture.capture : null
         this.typingCapture = null
         // Waiting longer is pointless when the steps before this one took the time.
-        let capture = await this.capturer.capture(page, Math.max(since, Date.now() - 1000)).catch((error) => {
+        let capture = await this.capturer.capture(tab, Math.max(since, Date.now() - 1000)).catch((error) => {
           if (typing) return typing
           throw error
         })
         // The click that left the field has already changed the page; show the field as it was.
         if (typing && this.received !== order) capture = typing
         if (keep && !(await keep)) return
+        const { last } = recording
+        // The step before it shows the new page already, or the page was only loaded again.
+        if (interaction.kind === 'page' && last && (last.doc === capture.doc || (last.url === capture.url && last.title === capture.title))) return
         const step = String(recording.steps.length + 1).padStart(2, '0')
         await writeStep(recording.dir, step, capture, { interaction })
+        recording.last = capture
+        recording.viewport ??= capture.viewport
         recording.steps.push({ step, url: capture.url, interaction })
         await this.show({ status: `Recorded: ${label} · step ${recording.steps.length}` })
       } catch (error) {
@@ -187,15 +222,15 @@ export class Session {
     })
   }
 
-  private captureTyping(page: Page) {
+  private captureTyping(tab: Tab) {
     this.typingCapture = null
     clearTimeout(this.typingTimer)
     const order = this.received
     this.typingTimer = setTimeout(() => {
       this.queue = this.queue.then(async () => {
         if (this.received !== order) return
-        const capture = await this.capturer.capture(page, Date.now()).catch(() => null)
-        if (capture && this.received === order) this.typingCapture = { page, capture }
+        const capture = await this.capturer.capture(tab, Date.now()).catch(() => null)
+        if (capture && this.received === order) this.typingCapture = { tab, capture }
       })
     }, TYPING_PAUSE_MS)
   }
@@ -222,18 +257,19 @@ export class Session {
     await plan.load()
     const server = new PlanServer(plan, this.options.cwd)
     await server.start()
-    const page = await this.context.newPage()
-    const closed = new Promise((resolve) => page.once('close', resolve))
-    this.planClosed = Promise.race([server.ended, closed]).then(async () => {
-      await server.close()
-      await page.close().catch(() => {})
-    })
     // The hash keeps the recording bar out of the plan.
-    await page.goto(`${server.base}#${PLAN_HASH}`)
+    const opened = await this.tabs.open(`${server.base}#${PLAN_HASH}`).catch(async (error) => {
+      await server.close()
+      throw error
+    })
+    this.planClosed = Promise.race([server.ended, opened.closed]).then(async () => {
+      await server.close()
+      await opened.close().catch(() => {})
+    })
   }
 
   private async finish(name: string) {
-    const { dir, steps } = this.recording!
+    const { dir, steps, viewport } = this.recording!
     if (!steps.length) {
       this.recording = null
       return null
@@ -245,7 +281,7 @@ export class Session {
     const summary = {
       name: name.trim() || slug,
       recordedAt: new Date().toISOString(),
-      viewport: this.viewport,
+      viewport,
       maskInputs: this.options.maskInputs,
       steps,
     }
@@ -260,7 +296,7 @@ export class Session {
   private async show(change: Partial<BarState>) {
     this.state = { ...this.state, failed: false, ...change }
     await Promise.all(
-      this.context.pages().map((page) => page.evaluate((state) => window.dmPage?.render(state), this.state).catch(() => {})),
+      this.tabs.all().map((tab) => tab.call('render', this.state).catch(() => {})),
     )
   }
 }

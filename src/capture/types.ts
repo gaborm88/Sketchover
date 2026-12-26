@@ -48,16 +48,18 @@ export type ElementInfo = {
   elementId: string | null
 }
 
-export type Interaction = { kind: 'start' | 'click' | 'change' | 'input' | 'snap' | 'hover'; element: ElementInfo | null }
+export type Interaction = { kind: 'start' | 'click' | 'change' | 'input' | 'snap' | 'hover' | 'page'; element: ElementInfo | null }
 
 export type BarState = {
   mode: 'idle' | 'consent' | 'recording' | 'naming' | 'saving'
   status: string
   failed: boolean
+  /** While recording, the bar shows little more than Stop. */
+  small?: boolean
 }
 
 export type Message =
-  | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'undo' | 'stop' }
+  | { type: 'hello' | 'record' | 'accept' | 'cancel' | 'snap' | 'undo' | 'stop' | 'resize' }
   /** `plan` opens a plan of the saved flow in a new tab. */
   | { type: 'save'; name: string; plan?: boolean }
   | { type: 'typed'; typed: Typed }

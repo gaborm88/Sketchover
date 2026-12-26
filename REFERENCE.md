@@ -7,12 +7,25 @@ The details behind the [README](README.md).
 `sketchover open <url>` opens the app with the recording bar.
 
 1. Chromium opens the app with a small bar at the bottom. Press **Record**, read the warning and press **Accept and record**. If you cannot see the bar, the window is taller than your screen: lower `capture.viewport` in `sketchover.config.ts` (see [Config](#config)).
-2. Click through your flow. The bar confirms every step. **Undo step** removes the last one.
+2. Click through your flow. The bar confirms every step. **Undo step** removes the last one. **Hide** shrinks the bar to **Stop** in the corner, and **Show** brings it back.
+
+   A page that opens without a click, such as after Enter, a redirect or a captcha, is a step too. Clicks inside an embedded frame, such as a captcha's, are not: press **Snap** in the bar to keep what the frame shows.
 
    To record what shows on hover, rest the pointer on it: a tooltip or menu that appears gives a step. **Snap (Alt+Shift+S)**, or **Option+Shift+S** on macOS, snaps the page as it is, with the element under the pointer, wherever the focus is.
 3. Press **Stop**, name the flow and press **Save flow**. Then close the browser. The flow is saved in `.sketchover/flows/<flow>/`.
 
    Or press **Save and plan**: the plan of the flow opens in a new tab, and you can ask your agent to plan it with Sketchover. It joins that plan instead of opening one. Closing the tab, or the browser, ends the plan.
+
+### In your own Chrome
+
+`sketchover listen` records what the browser extension sends, until you stop it with Ctrl+C. It prints the folder to load in `chrome://extensions`. After you update Sketchover, press the reload button of the extension there.
+
+- Click the extension's icon to show the bar on a tab, and again to put it away. While you record, the bar follows that tab, and the tabs you open from it.
+- Keep the tab in front until the bar confirms the step, because Chrome only takes pictures of the visible tab.
+- Steps have the size of your window. `capture.viewport` does not apply.
+- If the bar asks you to reload the page, do so before you record. The app added some of its styles in a way that can only be read while the page loads.
+- Closing the recorded tabs keeps an unsaved recording as `untitled`. A plan opened with **Save and plan** stays open until you close its tab or stop `listen`.
+- One Chrome profile can record at a time. Chrome's own pages, its web store and PDF files cannot be recorded.
 
 ## The plan window
 
@@ -33,7 +46,7 @@ The details behind the [README](README.md).
 
 ## What is saved
 
-Everything is under `.sketchover/` in your project, which `open` adds to `.gitignore`.
+Everything is under `.sketchover/` in your project, which `open` and `listen` add to `.gitignore`.
 
 ```
 .sketchover/
@@ -74,6 +87,7 @@ The first `open` adds `.sketchover/` to your `.gitignore`. Captures can hold cus
 | Command | What it does |
 | --- | --- |
 | `sketchover open [<url>] [--no-mask-inputs]` | Opens the app with the recording bar, by default at `app.url` of the config. Close the browser to finish. |
+| `sketchover listen [--no-mask-inputs]` | Records what the browser extension sends, until you stop it. |
 | `sketchover list` | Lists the recorded flows and their plans. |
 | `sketchover catalog [--rebuild]` | Writes the design system's components to `.sketchover/catalog.json`. |
 | `sketchover plan <flow> [--name <plan>]` | Opens a flow to plan changes, or continues the plan with that name. Runs until the window is closed. |
@@ -84,7 +98,7 @@ The first `open` adds `.sketchover/` to your `.gitignore`. Captures can hold cus
 | `sketchover save [--notes <file>]` | Writes `plan.html`, which starts with the spec, and `changes.json`. |
 | `sketchover end` | Closes the plan. |
 
-You run `open`, `list` and, when the design system changes, `catalog`. The agent runs the rest, as the skill tells it.
+You run `open`, `listen`, `list` and, when the design system changes, `catalog`. The agent runs the rest, as the skill tells it.
 
 ## Config
 
@@ -115,7 +129,7 @@ export default {
 
 ## How it works
 
-- **Record.** `open` launches Playwright's Chromium with a profile in `~/.sketchover/profile`, so you log in once. Each click, each **Snap**, and each rest of the pointer that shows something new saves a step to `.sketchover/flows/<flow>/steps/`: a screenshot, a snapshot of the DOM, the collected styles, the URL and the element that was clicked or hovered. Hovered elements keep their hover styles in the copy.
+- **Record.** `open` launches Playwright's Chromium with a profile in `~/.sketchover/profile`, so you log in once. Each click, each **Snap**, each new page, and each rest of the pointer that shows something new saves a step to `.sketchover/flows/<flow>/steps/`: a screenshot, a snapshot of the DOM, the collected styles, the URL and the element that was clicked or hovered. Hovered elements keep their hover styles in the copy. `listen` saves the same from your own Chrome, which the extension reads for it.
 - **Catalog.** `catalog` reads the design system's components and props from its package, renders each story through Storybook, and finds where the recorded steps already use the components.
 - **Plan.** `plan` serves the recorded steps locally in a window, with the chat panel and a strip of steps. The agent reads the steps and the catalog, and answers with operations such as remove, move, copy from another step, or place a component with props. They apply to the frozen copy, so it looks like your app. Nothing in your source changes.
 - **Save.** `save` writes `plan.html` and `changes.json` with the operations. `plan.html` starts with the spec: the agent's notes, the changes, the components and their imports and props, and an acceptance check per step, with links to the screenshots. The original and the plan of every step follow it.
@@ -124,7 +138,7 @@ No telemetry: Sketchover sends nothing anywhere. What leaves your machine is wha
 
 ## Limits
 
-- Chromium only, from Playwright.
+- Chromium only: Playwright's, or your own Chrome 140 or later with the extension.
 - Linux and macOS. Windows is not supported.
 - Sketchover never edits your source code. It writes a plan for people and a spec for a coding agent.
 - `storybook.url` must point at a static build, not the Storybook dev server.

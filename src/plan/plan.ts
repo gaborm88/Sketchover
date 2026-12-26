@@ -320,6 +320,7 @@ export function reasonFor(interaction: Interaction) {
   const { kind, element } = interaction
   if (kind === 'snap') return element ? `Snapshot over ${element.type} "${element.name}"` : 'Snapshot'
   if (element) return `After ${stepLabel(interaction)}`
+  if (kind === 'page') return 'After the page opened'
   return kind === 'start' ? 'Start of the flow' : 'Snapshot'
 }
 

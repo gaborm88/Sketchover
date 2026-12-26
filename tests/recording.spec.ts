@@ -1,5 +1,8 @@
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { chmod, readdir, readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
 import { PNG } from 'pngjs'
@@ -148,15 +151,70 @@ test('C5 Undo step removes the last step, but not the starting state', async ({ 
   measure('steps undone down to the start')
 })
 
-test('C5 the bar follows into a new tab', async ({ open }) => {
+test('C5 while recording, the bar can shrink to Stop, also on the next page', async ({ open }) => {
+  const recorder = await open(`${DEV_URL}/`)
+  const { page, bar, button, status } = recorder
+  await expect(button('Hide')).toHaveCount(0)
+  await recorder.record()
+  await button('Hide').click()
+  await expect(bar.getByRole('button')).toHaveText(['Stop', 'Show'])
+  await expect(status).toBeHidden()
+  await page.getByRole('link', { name: 'Choose delivery' }).click()
+  await page.waitForURL('**/delivery.html')
+  await expect(bar.getByRole('button')).toHaveText(['Stop', 'Show'])
+  await button('Show').click()
+  await recorder.confirmed('link "Choose delivery"')
+  await button('Hide').click()
+  await recorder.save('checkout')
+  measure('shrinks to Stop')
+})
+
+test('C4 a page that no click led to is a step, such as a captcha and what follows it', async ({ open }) => {
+  const html = (title: string, body: string) => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
+  const pages: Record<string, string> = {
+    // Like a search field that handles Enter itself.
+    '/': html('Search', `<input aria-label="Query" onkeydown="if (event.key === 'Enter') location.href = '/check'">`),
+    '/check': html('Are you human?', `<iframe></iframe><script>
+      document.querySelector('iframe').src = 'http://127.0.0.1:' + location.port + '/frame'
+      onmessage = () => (location.href = '/results')</script>`),
+    '/frame': `<!doctype html><button onclick="parent.postMessage('solved', '*')">I am human</button>`,
+    '/results': html('Results', '<p>Ten blue links</p>'),
+  }
+  const server = createServer((request, response) => void response.setHeader('Content-Type', 'text/html').end(pages[request.url!] ?? '')).listen(0)
+  await once(server, 'listening')
+  const recorder = await open(`http://localhost:${(server.address() as AddressInfo).port}/`)
+  const { page } = recorder
+  await recorder.record()
+  await page.getByLabel('Query').click()
+  await recorder.confirmed('text field "Query"')
+  await page.keyboard.press('Enter')
+  const check = await recorder.confirmed('new page')
+  expect(await readStep(check)).toMatchObject({ title: 'Are you human?', interaction: { kind: 'page' } })
+  // The frame is kept as a picture.
+  expect(await readFile(join(check, 'dom.html'), 'utf8')).toMatch(/<iframe[^>]*background:/)
+  await page.frameLocator('iframe').getByRole('button').click()
+  expect(await readStep(await recorder.confirmed('new page'))).toMatchObject({ title: 'Results' })
+  // Loading the same page again shows nothing new.
+  await page.reload()
+  await recorder.button('Snap (Alt+Shift+S)').click()
+  await recorder.confirmed('snap')
+  server.closeAllConnections()
+  server.close()
+  measure('pages without a click recorded')
+})
+
+test('C5 the bar follows into a new tab', async ({ open, extension }) => {
   const recorder = await open(`${DEV_URL}/`)
   await recorder.record()
   const link = recorder.page.getByRole('link', { name: 'Choose delivery' })
   await link.evaluate((el) => el.setAttribute('target', '_blank'))
   const [tab] = await Promise.all([recorder.session.context.waitForEvent('page'), link.click()])
   await recorder.confirmed('link "Choose delivery"')
+  const status = tab.locator('design-mode-bar').getByRole('status')
+  // The extension shows the new tab in the step of the click itself, because Chrome can no longer take a picture of the old one.
+  if (!extension) await expect(status).toHaveText('Recorded: new page · step 3')
   await tab.getByRole('checkbox').click()
-  await expect(tab.locator('design-mode-bar').getByRole('status')).toHaveText('Recorded: checkbox "Leave it at the door" · step 3')
+  await expect(status).toHaveText(`Recorded: checkbox "Leave it at the door" · step ${extension ? 3 : 4}`)
   measure('works in a new tab')
 })
 
